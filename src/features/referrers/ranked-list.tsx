@@ -1,3 +1,4 @@
+import { useLanguage } from '@/stores/language';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
 import type { ReactElement, ReactNode } from 'react';
@@ -22,14 +23,17 @@ type Props = {
 export function RankedRow({ item, label, ratio, onSelect }: { item: BreakdownItem; label: string; ratio: number; onSelect?: (value: string) => void }) {
   const { scheme } = useTheme();
   const styles = themedStyles[scheme];
+  const { language, text } = useLanguage();
+  const count = item.count.toLocaleString(language === 'zh-Hans' ? language : undefined);
+  const countLabel = text(`${count} sessions`, `${count} 次会话`);
   const barWidth = Math.min(100, item.percentage * ratio);
   const Container = onSelect ? Pressable : View;
-  return <Container accessible accessibilityRole={onSelect ? 'button' : undefined} accessibilityHint={onSelect ? 'Filter analytics by this source' : undefined}
-    onPress={onSelect ? () => onSelect(item.value) : undefined} accessibilityLabel={`${label}, ${item.count.toLocaleString()} sessions`} style={styles.row}>
+  return <Container accessible accessibilityRole={onSelect ? 'button' : undefined} accessibilityHint={onSelect ? text('Filter analytics by this source', '按此来源筛选分析数据') : undefined}
+    onPress={onSelect ? () => onSelect(item.value) : undefined} accessibilityLabel={text(`${label}, ${countLabel}`, `${label}，${countLabel}`)} style={styles.row}>
     <View style={styles.rowContent}>
       <AnalyticsItemIcon kind="referrer" value={item.value} />
       <Text selectable={!onSelect} numberOfLines={2} style={styles.label}>{label}</Text>
-      <Text selectable={!onSelect} accessibilityLabel={`${item.count.toLocaleString()} sessions`} style={styles.count}>{item.count.toLocaleString()}</Text>
+      <Text selectable={!onSelect} accessibilityLabel={countLabel} style={styles.count}>{count}</Text>
     </View>
     <View accessible={false} style={styles.barTrack}>
       <View accessible={false} style={[styles.bar, { width: `${barWidth}%` }]} />

@@ -1,3 +1,5 @@
+import { useLanguage } from '@/stores/language';
+import { localizeError } from '@/localization/errors';
 import { Redirect, useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { StatusBar } from 'expo-status-bar';
@@ -22,7 +24,6 @@ import { metricDefinitions, metricOrder, type MetricType } from './metric-types'
 
 type DetailProps = { anchor: MetricType; loadDetail?: typeof loadMetricDetail };
 type ChartProps = ComponentProps<typeof TrendChart>;
-const title = 'Metric Trends';
 
 export default function MetricDetailScreen(props: DetailProps) {
   const { analyticsContext } = useSession();
@@ -31,6 +32,8 @@ export default function MetricDetailScreen(props: DetailProps) {
 }
 
 function MetricDetail({ anchor, loadDetail = loadMetricDetail }: DetailProps) {
+  const { language, text } = useLanguage();
+  const title = text('Metric Trends', '指标趋势');
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const { site, dateRange, timeZone, analyticsContext, selectDateRange, selectFilters } = useSession();
@@ -52,7 +55,8 @@ function MetricDetail({ anchor, loadDetail = loadMetricDetail }: DetailProps) {
   const bucket = analyticsBucket(dateRange);
 
   const charts = data ? metricOrder.map(metric => {
-    const { title: label, apiMetric } = metricDefinitions[metric];
+    const { title: metricTitle, titleZh, apiMetric } = metricDefinitions[metric];
+    const label = text(metricTitle, titleZh);
     const total = data.overview[apiMetric];
     const missingPoints = data.points.some(point => point[apiMetric] === undefined);
     const yesterday = data.yesterday?.every(point => point[apiMetric] !== undefined) ? data.yesterday : undefined;
@@ -63,15 +67,15 @@ function MetricDetail({ anchor, loadDetail = loadMetricDetail }: DetailProps) {
       interactive: true, points: data.points, bucket, timeZone, fullDay,
       series: [{ metric: apiMetric, label, fill: true }],
       comparisonPoints: yesterday,
-      comparisonLabel: yesterday ? 'Yesterday' : undefined,
-      accessibilityLabel: `${label} trend with ${data.points.length} time buckets`,
+      comparisonLabel: yesterday ? text('Yesterday', '昨天') : undefined,
+      accessibilityLabel: text(`${label} trend with ${data.points.length} time buckets`, `${label}趋势，共 ${data.points.length} 个时段`),
     } : null;
     return { metric, label, apiMetric, total, missingPoints, comparisonError, chart };
   }) : [];
   const focusedChart = charts.find(chart => chart.metric === (expandedMetric ?? anchor));
   const fullScreenChart = focusedChart?.chart && {
     ...focusedChart.chart,
-    accessibilityLabel: `Expanded ${focusedChart.chart.accessibilityLabel}`,
+    accessibilityLabel: text(`Expanded ${focusedChart.chart.accessibilityLabel}`, `已展开${focusedChart.chart.accessibilityLabel}`),
   };
   const showLandscapeChart = landscape && !loading && !error && !!fullScreenChart;
 
@@ -144,30 +148,30 @@ function MetricDetail({ anchor, loadDetail = loadMetricDetail }: DetailProps) {
       <ExpandedChartContent title={focusedChart.label} chart={fullScreenChart} onClose={closeChart} />
     ) : (
       <Screen navigationHeader title={title} scrollRef={setScrollView} description={
-        <AnalyticsControls siteLabel={siteHeading(site)} range={dateRange} timeZone={timeZone} filters={analyticsContext?.filters}
+        <AnalyticsControls siteLabel={siteHeading(site, text('Your site analytics.', '站点分析'))} range={dateRange} timeZone={timeZone} filters={analyticsContext?.filters}
           onFiltersChange={selectFilters} disabled={loading || refreshing} onRangeChange={selectDateRange} />
       } refreshing={refreshing} onRefresh={refresh}>
-        {loading ? <LoadingState variant="summary" message="Loading metric trends…" /> : null}
-        {error ? <ErrorState message={error} onRetry={refresh} /> : null}
+        {loading ? <LoadingState variant="summary" message={text('Loading metric trends…', '正在加载指标趋势…')} /> : null}
+        {error ? <ErrorState message={localizeError(error, language)} onRetry={refresh} /> : null}
         {charts.map(({ metric, label, apiMetric, total, missingPoints, comparisonError, chart }) => (
           <View key={metric} nativeID={`metric-${metric}`} style={styles.chartCard}
             onLayout={metric === anchor && metric !== metricOrder[0] ? scrollToAnchor : undefined}>
             <View style={styles.chartHeader}>
               <View style={styles.summary}>
                 <Text accessibilityRole="header" style={styles.metric}>{label}</Text>
-                {total !== undefined ? <Text selectable style={styles.total}>{formatMetricValue(total, apiMetric)}</Text> : null}
+                {total !== undefined ? <Text selectable style={styles.total}>{formatMetricValue(total, apiMetric, language)}</Text> : null}
               </View>
-              {chart ? <Pressable accessibilityRole="button" accessibilityLabel={`Expand ${label} chart`}
+              {chart ? <Pressable accessibilityRole="button" accessibilityLabel={text(`Expand ${label} chart`, `展开${label}图表`)}
                 onPress={() => setExpandedMetric(metric)} style={({ pressed }) => [styles.expandButton, pressed && { opacity: 0.6 }]}>
                 <Maximize2 size={18} color={colors.muted} strokeWidth={2} accessible={false} />
               </Pressable> : null}
             </View>
             {chart ? <TrendChart {...chart} height={160} /> : (
               <Text style={styles.message}>{missingPoints
-                ? 'This trend is unavailable from your Rybbit server.'
-                : 'No data was recorded for this range.'}</Text>
+                ? text('This trend is unavailable from your Rybbit server.', 'Rybbit 服务器未提供此趋势数据。')
+                : text('No data was recorded for this range.', '此日期范围内暂无数据。')}</Text>
             )}
-            {chart && comparisonError ? <Text style={styles.message}>{comparisonError}</Text> : null}
+            {chart && comparisonError ? <Text style={styles.message}>{localizeError(comparisonError, language)}</Text> : null}
           </View>
         ))}
       </Screen>

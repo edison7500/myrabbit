@@ -1,3 +1,5 @@
+import { useLanguage } from '@/stores/language';
+import { localizedDatePresetLabel, localizedDateRangeLabel } from '@/components/analytics-date-labels';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
 import { Host, Picker } from '@expo/ui';
@@ -8,7 +10,6 @@ import { Pressable, Text, TextInput, useWindowDimensions, View } from 'react-nat
 import {
   analyticsDateLabels,
   analyticsDatePresets,
-  dateRangeLabel,
   isValidCustomRange,
   type AnalyticsDateRange,
 } from '@/api/rybbit/date-range';
@@ -33,17 +34,19 @@ function today(timeZone: string) {
 }
 
 export function DateRangeSelector({ value, timeZone, disabled = false, leadingControl, navbar = false, onCustomRequest, onChange }: Props) {
+  const { language, text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const { width, height, fontScale } = useWindowDimensions();
   const landscape = width > height;
   const [customOpen, setCustomOpen] = useState(value.preset === 'custom');
   const selection = customOpen ? 'custom' : value.preset;
+  const rangeLabel = localizedDateRangeLabel(value, language);
 
   return <View style={styles.container}>
     <View style={[styles.toolbar, !navbar && fontScale > 1.3 && styles.stackedToolbar]}>
       {leadingControl}
-      <View accessibilityLabel={`Date range: ${dateRangeLabel(value)}`} style={[styles.selector, !navbar && landscape && styles.landscapeSelector, navbar && styles.navbarSelector, navbar && process.env.EXPO_OS === 'ios' && { backgroundColor: 'transparent', minHeight: 44 }]}>
+      <View accessibilityLabel={text(`Date range: ${rangeLabel}`, `日期范围：${rangeLabel}`)} style={[styles.selector, !navbar && landscape && styles.landscapeSelector, navbar && styles.navbarSelector, navbar && process.env.EXPO_OS === 'ios' && { backgroundColor: 'transparent', minHeight: 44 }]}>
         <CalendarDays size={17} color={colors.accent} accessible={false} />
         <Host key={landscape ? 'landscape' : 'portrait'} matchContents={{ vertical: true }} colorScheme={scheme} seedColor={colors.accent} style={styles.host}>
           <Picker selectedValue={selection} enabled={!disabled} onValueChange={(preset: AnalyticsDateRange['preset']) => {
@@ -53,8 +56,8 @@ export function DateRangeSelector({ value, timeZone, disabled = false, leadingCo
               onChange({ preset });
             }
           }}>
-            {analyticsDatePresets.map(preset => <Picker.Item key={preset} label={compactLabels[preset]} value={preset} />)}
-            <Picker.Item label={compactLabels.custom} value="custom" />
+            {analyticsDatePresets.map(preset => <Picker.Item key={preset} label={language === 'zh-Hans' ? localizedDatePresetLabel(preset, language) : compactLabels[preset]} value={preset} />)}
+            <Picker.Item label={language === 'zh-Hans' ? localizedDatePresetLabel('custom', language) : compactLabels.custom} value="custom" />
           </Picker>
         </Host>
       </View>
@@ -66,21 +69,22 @@ export function DateRangeSelector({ value, timeZone, disabled = false, leadingCo
 export function CustomDateRangeForm({ value, timeZone, disabled = false, onChange }: Pick<Props, 'value' | 'timeZone' | 'disabled' | 'onChange'>) {
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
+  const { text } = useLanguage();
   const { fontScale } = useWindowDimensions();
   const [startDate, setStartDate] = useState(value.preset === 'custom' ? value.startDate : today(timeZone));
   const [endDate, setEndDate] = useState(value.preset === 'custom' ? value.endDate : today(timeZone));
   const valid = isValidCustomRange(startDate, endDate);
   return <View style={styles.custom}>
-      <Text style={styles.help}>Custom dates are inclusive and use your analytics timezone.</Text>
+      <Text style={styles.help}>{text('Custom dates are inclusive and use your analytics timezone.', '日期范围包含起止日期，并采用分析时区。')}</Text>
       <View style={[styles.dateRow, fontScale > 1.3 && styles.stackedDates]}>
-        <View style={styles.field}><Text style={styles.label}>Start</Text><TextInput accessibilityLabel="Start date" value={startDate}
+        <View style={styles.field}><Text style={styles.label}>{text('Start', '开始')}</Text><TextInput accessibilityLabel={text('Start date', '开始日期')} value={startDate}
           onChangeText={setStartDate} editable={!disabled} placeholder="YYYY-MM-DD" placeholderTextColor={colors.muted} selectionColor={colors.accent} keyboardAppearance={scheme} autoCapitalize="none" autoCorrect={false} style={styles.input} /></View>
-        <View style={styles.field}><Text style={styles.label}>End</Text><TextInput accessibilityLabel="End date" value={endDate}
+        <View style={styles.field}><Text style={styles.label}>{text('End', '结束')}</Text><TextInput accessibilityLabel={text('End date', '结束日期')} value={endDate}
           onChangeText={setEndDate} editable={!disabled} placeholder="YYYY-MM-DD" placeholderTextColor={colors.muted} selectionColor={colors.accent} keyboardAppearance={scheme} autoCapitalize="none" autoCorrect={false} style={styles.input} /></View>
       </View>
-      {!valid ? <Text accessibilityRole="alert" style={styles.error}>Enter valid dates with the start on or before the end.</Text> : null}
+      {!valid ? <Text accessibilityRole="alert" style={styles.error}>{text('Enter valid dates with the start on or before the end.', '请输入有效日期，开始日期必须早于或等于结束日期。')}</Text> : null}
       <Pressable accessibilityRole="button" disabled={disabled || !valid} onPress={() => onChange({ preset: 'custom', startDate, endDate })}
-        style={[styles.apply, (disabled || !valid) && { opacity: 0.4 }]}><Text style={styles.applyText}>Apply range</Text></Pressable>
+        style={[styles.apply, (disabled || !valid) && { opacity: 0.4 }]}><Text style={styles.applyText}>{text('Apply range', '应用日期范围')}</Text></Pressable>
     </View>;
 }
 

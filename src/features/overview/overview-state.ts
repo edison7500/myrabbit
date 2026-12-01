@@ -1,7 +1,7 @@
 import type { Overview, Site } from '@/api/rybbit/client';
 
-export function siteHeading(site: Pick<Site, 'name' | 'domain'> | null) {
-  if (!site) return 'Your site analytics.';
+export function siteHeading(site: Pick<Site, 'name' | 'domain'> | null, fallback = 'Your site analytics.') {
+  if (!site) return fallback;
   const name = site.name.trim();
   const domain = site.domain.trim();
   return !name || name.toLowerCase() === domain.toLowerCase() ? domain : !domain ? name : `${name} · ${domain}`;

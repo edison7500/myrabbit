@@ -1,3 +1,6 @@
+import { useLanguage } from '@/stores/language';
+import { localizedDateRangeLabel } from '@/components/analytics-date-labels';
+import { localizeError } from '@/localization/errors';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
 import { ChartSpline } from 'lucide-react-native';
@@ -13,8 +16,9 @@ import { LoadingState, ErrorState, EmptyState } from '@/components/content-state
 import { AnalyticsFilterBar } from '@/components/analytics-filter-bar';
 import { toggleAnalyticsFilter } from './analytics-filters';
 import { useSession } from '@/stores/session';
-import { analyticsBucket, dateRangeLabel, type AnalyticsDateRange } from '@/api/rybbit/date-range';
+import { analyticsBucket, type AnalyticsDateRange } from '@/api/rybbit/date-range';
 import { analyticsQueryIdentity, type AnalyticsQueryContext } from '@/api/rybbit/analytics-context';
+import { formatOverviewValue } from '@/features/overview/overview-format';
 import { TrendChart, trafficSeries } from '@/features/overview/traffic-chart';
 import { ReferrersHeading, ReferrersPreview } from '@/features/referrers/referrers-preview';
 import { ExploreCharts, type ExploreChartsHandle } from './explore-charts';
@@ -23,16 +27,6 @@ import { ExploreNavigation } from './explore-navigation';
 type OverviewLoader = (context: AnalyticsQueryContext, signal: AbortSignal) => Promise<Overview>;
 type TrafficLoader = (context: AnalyticsQueryContext, signal: AbortSignal) => Promise<TrafficPoint[]>;
 type ReferrersLoader = typeof getBreakdown;
-
-function format(value: number | undefined, metric: keyof Overview) {
-  if (value === undefined) return '—';
-  if (metric === 'bounce_rate') return `${Math.round(value)}%`;
-  if (metric === 'session_duration') return `${Math.floor(Math.round(value) / 60)}m ${Math.round(value) % 60}s`;
-  if (metric === 'pages_per_session') return value.toFixed(1);
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}m`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
-  return value.toLocaleString(undefined, { maximumFractionDigits: 0 });
-}
 
 export default function ExploreScreen() {
   const { analyticsContext } = useSession();
@@ -44,6 +38,7 @@ export function Explore({ loadOverview = getOverview, loadTraffic = getTraffic, 
   loadTraffic?: TrafficLoader;
   loadReferrers?: ReferrersLoader;
 }) {
+  const { language, text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const router = useRouter();
@@ -176,25 +171,25 @@ export function Explore({ loadOverview = getOverview, loadTraffic = getTraffic, 
     selectDateRange(nextRange);
   }, [selectDateRange]);
 
-  const rangeName = dateRangeLabel(range);
-  const trafficHeader = <SectionHeading title="Traffic" icon={ChartSpline} accessibilityLabel="Open Traffic details" onPress={() => router.push('/traffic')} />;
+  const rangeName = localizedDateRangeLabel(range, language);
+  const trafficHeader = <SectionHeading title={text('Traffic', '流量')} icon={ChartSpline} accessibilityLabel={text('Open Traffic details', '打开流量详情')} onPress={() => router.push('/traffic')} />;
   const trafficContent = <View style={styles.trafficSection}>
       <View style={styles.legend}>
-        <View style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors.accent }]} /><View><Text style={styles.legendLabel}>Visitors</Text><Text selectable style={styles.legendValue}>{format(overview?.users, 'users')}</Text></View></View>
-        <View style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors.chartSecondary }]} /><View><Text style={styles.legendLabel}>Pageviews</Text><Text selectable style={styles.legendValue}>{format(overview?.pageviews, 'pageviews')}</Text></View></View>
+        <View style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors.accent }]} /><View><Text style={styles.legendLabel}>{text('Visitors', '访客')}</Text><Text selectable style={styles.legendValue}>{formatOverviewValue(overview?.users, 'users', language)}</Text></View></View>
+        <View style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors.chartSecondary }]} /><View><Text style={styles.legendLabel}>{text('Pageviews', '浏览量')}</Text><Text selectable style={styles.legendValue}>{formatOverviewValue(overview?.pageviews, 'pageviews', language)}</Text></View></View>
       </View>
       <Surface style={styles.chartCard}>
-        {trafficLoading && !traffic ? <LoadingState variant="chart" message="Loading traffic…" /> : null}
-        {!trafficLoading && trafficError ? <View style={styles.chartState}><Text accessibilityRole="alert" style={styles.chartStateTitle}>Unable to load traffic</Text><Text selectable style={styles.chartStateText}>{trafficError}</Text><Pressable accessibilityRole="button" onPress={retryTraffic} style={styles.retry}><Text style={styles.retryText}>Try chart again</Text></Pressable></View> : null}
-        {!trafficLoading && !trafficError && traffic?.length === 0 ? <View style={styles.chartState}><Text style={styles.chartStateTitle}>No traffic yet</Text><Text style={styles.chartStateText}>No trend data was recorded for this range.</Text></View> : null}
-        {!trafficError && traffic?.length ? <Pressable accessibilityRole="button" accessibilityLabel="Open full Traffic chart"
+        {trafficLoading && !traffic ? <LoadingState variant="chart" message={text('Loading traffic…', '正在加载流量…')} /> : null}
+        {!trafficLoading && trafficError ? <View style={styles.chartState}><Text accessibilityRole="alert" style={styles.chartStateTitle}>{text('Unable to load traffic', '无法加载流量')}</Text><Text selectable style={styles.chartStateText}>{localizeError(trafficError, language)}</Text><Pressable accessibilityRole="button" onPress={retryTraffic} style={styles.retry}><Text style={styles.retryText}>{text('Try chart again', '重新加载图表')}</Text></Pressable></View> : null}
+        {!trafficLoading && !trafficError && traffic?.length === 0 ? <View style={styles.chartState}><Text style={styles.chartStateTitle}>{text('No traffic yet', '暂无流量')}</Text><Text style={styles.chartStateText}>{text('No trend data was recorded for this range.', '此日期范围内暂无趋势数据。')}</Text></View> : null}
+        {!trafficError && traffic?.length ? <Pressable accessibilityRole="button" accessibilityLabel={text('Open full Traffic chart', '打开完整流量图表')}
           onPress={() => router.push('/traffic')} style={({ pressed }) => pressed && styles.cardPressed}>
           <TrendChart points={traffic} bucket={analyticsBucket(range)} dateRange={range} timeZone={analyticsContext?.timeZone} series={trafficSeries}
-            accessibilityLabel={`Traffic trend with ${traffic.length} time buckets`} />
+            accessibilityLabel={text(`Traffic trend with ${traffic.length} time buckets`, `流量趋势，共 ${traffic.length} 个时段`)} />
         </Pressable> : null}
       </Surface>
     </View>;
-  const renderScreen = (chartSections: ScreenSection[]) => <Screen tabScreen navigationHeader title="Explore" description={null}
+  const renderScreen = (chartSections: ScreenSection[]) => <Screen tabScreen navigationHeader title={text('Explore', '探索')} description={null}
     refreshing={refreshing} onRefresh={refresh} sections={[
     { key: 'traffic', header: trafficHeader, content: trafficContent },
     { key: 'referrers', header: <ReferrersHeading onOpen={() => router.push('/referrers')} />,
@@ -204,9 +199,9 @@ export function Explore({ loadOverview = getOverview, loadTraffic = getTraffic, 
   ]}>
     {process.env.EXPO_OS === 'ios' ? <ExploreNavigation disabled={loading || refreshing} onRangeChange={changeRange} /> : null}
     {analyticsContext?.filters.length ? <AnalyticsFilterBar filters={analyticsContext.filters} onChange={selectFilters} /> : null}
-    {loading ? <LoadingState variant="summary" message={`Loading ${rangeName.toLowerCase()} analytics…`} /> : null}
-    {error ? <ErrorState message={error} onRetry={refreshing ? undefined : refresh} /> : null}
-    {!loading && !error && !overview ? <EmptyState message={`No analytics were recorded for ${rangeName.toLowerCase()}.`} /> : null}
+    {loading ? <LoadingState variant="summary" message={text(`Loading ${rangeName.toLowerCase()} analytics…`, `正在加载${rangeName}的分析数据…`)} /> : null}
+    {error ? <ErrorState message={localizeError(error, language)} onRetry={refreshing ? undefined : refresh} /> : null}
+    {!loading && !error && !overview ? <EmptyState message={text(`No analytics were recorded for ${rangeName.toLowerCase()}.`, `${rangeName}暂无分析数据。`)} /> : null}
   </Screen>;
   return <>{process.env.EXPO_OS !== 'ios' ? <ExploreNavigation disabled={loading || refreshing} onRangeChange={changeRange} /> : null}{analyticsContext ? <ExploreCharts key={analyticsQueryIdentity(analyticsContext, 'charts')} context={analyticsContext} ref={charts} onBrowserSelect={value => selectFilters(toggleAnalyticsFilter(analyticsContext.filters, 'browser', value))}>
     {renderScreen}

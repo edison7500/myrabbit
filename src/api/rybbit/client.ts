@@ -1,7 +1,7 @@
 import { request } from './request';
 import { loadConnection } from '@/storage/connection';
 import { analyticsBucket } from './date-range';
-import { buildAnalyticsContextQuery, buildPreviousAnalyticsContextQuery, type AnalyticsQueryContext } from './analytics-context';
+import { buildAnalyticsContextQuery, buildAnalyticsSnapshotQuery, buildPreviousAnalyticsContextQuery, type AnalyticsQueryContext, type AnalyticsSnapshot } from './analytics-context';
 
 export type Site = { id: string; name: string; domain: string; organization: string };
 export type Overview = Partial<Record<'sessions' | 'pageviews' | 'users' | 'pages_per_session' | 'bounce_rate' | 'session_duration', number>>;
@@ -44,15 +44,15 @@ export async function getSites(signal: AbortSignal): Promise<Site[]> {
   return Array.from(new Map(groups.flat().map(site => [site.id, site])).values());
 }
 
-export async function getOverview(context: AnalyticsQueryContext, signal: AbortSignal): Promise<Overview> {
+export async function getOverview(context: AnalyticsQueryContext, signal: AbortSignal, now?: Date): Promise<Overview> {
   const config = await analyticsConnection(context);
-  const query = buildAnalyticsContextQuery(context);
+  const query = buildAnalyticsContextQuery(context, now);
   const response = object(await request(config, `/sites/${encodeURIComponent(context.siteId)}/overview?${query}`, signal));
   return parseOverview(response);
 }
 
-export async function getPreviousOverview(context: AnalyticsQueryContext, signal: AbortSignal): Promise<Overview | null> {
-  const query = buildPreviousAnalyticsContextQuery(context);
+export async function getPreviousOverview(context: AnalyticsQueryContext, signal: AbortSignal, now?: Date): Promise<Overview | null> {
+  const query = buildPreviousAnalyticsContextQuery(context, now);
   if (!query) return null;
   const config = await analyticsConnection(context);
   const response = object(await request(config, `/sites/${encodeURIComponent(context.siteId)}/overview?${query}`, signal));
@@ -72,9 +72,9 @@ function parseOverview(response: Record<string, unknown>): Overview {
   return overview;
 }
 
-export async function getTraffic(context: AnalyticsQueryContext, signal: AbortSignal): Promise<TrafficPoint[]> {
+export async function getTraffic(context: AnalyticsQueryContext, signal: AbortSignal, snapshot?: AnalyticsSnapshot): Promise<TrafficPoint[]> {
   const config = await analyticsConnection(context);
-  const query = buildAnalyticsContextQuery(context);
+  const query = snapshot ? buildAnalyticsSnapshotQuery(context, snapshot) : buildAnalyticsContextQuery(context);
   query.set('bucket', analyticsBucket(context.dateRange));
   const response = object(await request(config, `/sites/${encodeURIComponent(context.siteId)}/overview/time-series?${query}`, signal));
   if (!Array.isArray(response.data)) throw new Error('Unexpected traffic data from Rybbit.');

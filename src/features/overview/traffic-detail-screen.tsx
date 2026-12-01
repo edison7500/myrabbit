@@ -1,3 +1,5 @@
+import { useLanguage } from '@/stores/language';
+import { localizeError } from '@/localization/errors';
 import { analyticsQueryIdentity } from '@/api/rybbit/analytics-context';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
@@ -23,6 +25,7 @@ export default function TrafficDetailScreen(props: { loadTraffic?: TrafficLoader
 }
 
 function TrafficDetail({ loadTraffic = getTraffic }: { loadTraffic?: TrafficLoader }) {
+  const { language, text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const { site, dateRange, timeZone, analyticsContext, selectDateRange, selectFilters } = useSession();
@@ -72,20 +75,20 @@ function TrafficDetail({ loadTraffic = getTraffic }: { loadTraffic?: TrafficLoad
   }
 
   if (!site || !analyticsContext) return <Redirect href={site ? '/(tabs)/overview' : '/sites'} />;
-  return <Screen navigationHeader title="Traffic" description={
-    <AnalyticsControls siteLabel={siteHeading(site)} range={dateRange} timeZone={timeZone} filters={analyticsContext?.filters} onFiltersChange={selectFilters}
+  return <Screen navigationHeader title={text('Traffic', '流量')} description={
+    <AnalyticsControls siteLabel={siteHeading(site, text('Your site analytics.', '站点分析'))} range={dateRange} timeZone={timeZone} filters={analyticsContext?.filters} onFiltersChange={selectFilters}
       disabled={loading || refreshing} onRangeChange={changeRange} />
   } refreshing={refreshing} onRefresh={refresh}>
     <View style={styles.legend}>
-      <View style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors.accent }]} /><Text style={styles.legendText}>Visitors</Text></View>
-      <View style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors.chartSecondary }]} /><Text style={styles.legendText}>Pageviews</Text></View>
+      <View style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors.accent }]} /><Text style={styles.legendText}>{text('Visitors', '访客')}</Text></View>
+      <View style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors.chartSecondary }]} /><Text style={styles.legendText}>{text('Pageviews', '浏览量')}</Text></View>
     </View>
-    {loading ? <LoadingState variant="chart" message="Loading traffic…" /> : null}
-    {!loading && error ? <ErrorState message={error} onRetry={refresh} /> : null}
-    {!loading && !error && points?.length === 0 ? <EmptyState message="No traffic was recorded for this range." /> : null}
+    {loading ? <LoadingState variant="chart" message={text('Loading traffic…', '正在加载流量…')} /> : null}
+    {!loading && error ? <ErrorState message={localizeError(error, language)} onRetry={refresh} /> : null}
+    {!loading && !error && points?.length === 0 ? <EmptyState message={text('No traffic was recorded for this range.', '此日期范围内暂无流量记录。')} /> : null}
     {!loading && !error && points?.length ? <View style={styles.chartCard}>
       <TrendChart interactive points={points} bucket={analyticsBucket(dateRange)} dateRange={dateRange} timeZone={timeZone} series={trafficSeries} height={240}
-        accessibilityLabel={`Traffic trend with ${points.length} time buckets`} />
+        accessibilityLabel={text(`Traffic trend with ${points.length} time buckets`, `流量趋势，共 ${points.length} 个时段`)} />
     </View> : null}
   </Screen>;
 }

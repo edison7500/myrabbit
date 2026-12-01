@@ -2,6 +2,8 @@ import { createContext, use, useCallback, useEffect, useMemo, useState, type Pro
 import { analyticsTimeZone, type AnalyticsDateRange } from '@/api/rybbit/date-range';
 import { isValidAnalyticsTimeZone, type AnalyticsFilter, type AnalyticsQueryContext } from '@/api/rybbit/analytics-context';
 import { getSites, type Site } from '@/api/rybbit/client';
+import { clearCachedAiReports } from '@/storage/ai-report-cache';
+import { clearAiReportHistory } from '@/storage/ai-report-history';
 import { clearConnection, loadConnection } from '@/storage/connection';
 import { loadDateRange, saveDateRange } from '@/storage/date-range';
 import { clearSelectedSite, restoreSelectedSite, saveSelectedSite } from '@/storage/selected-site';
@@ -10,6 +12,7 @@ import { setWidgetContext, setWidgetDateRange } from '@/features/widgets/widget-
 type Session = {
   ready: boolean;
   serverUrl: string | null;
+  connectionId: string | null;
   site: Site | null;
   dateRange: AnalyticsDateRange;
   timeZone: string;
@@ -26,7 +29,9 @@ const SessionContext = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: PropsWithChildren) {
   const [ready, setReady] = useState(false);
-  const [serverUrl, setServerUrl] = useState<string | null>(null);
+  const [connection, setConnection] = useState<{ serverUrl: string; connectionId: string | null } | null>(null);
+  const serverUrl = connection?.serverUrl ?? null;
+  const connectionId = connection?.connectionId ?? null;
   const [site, setSite] = useState<Site | null>(null);
   const [dateRange, setDateRange] = useState<AnalyticsDateRange>({ preset: 'today' });
   const [timeZone, setTimeZone] = useState(analyticsTimeZone);
@@ -44,7 +49,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
       setDateRange(restoredDateRange);
       setWidgetDateRange(restoredDateRange);
       if (!config?.apiKey.trim()) { setWidgetContext(null, null, restoredTimeZone); return; }
-      setServerUrl(config.baseUrl);
+      setConnection({ serverUrl: config.baseUrl, connectionId: config.connectionId ?? null });
       const restored = await restoreSelectedSite(config.baseUrl, getSites, controller.signal);
       if (active) { setWidgetContext(config.baseUrl, restored, restoredTimeZone); setSite(restored); }
     }
@@ -74,9 +79,11 @@ export function SessionProvider({ children }: PropsWithChildren) {
     // Keep the active connection until both local stores have been cleared.
     await clearSelectedSite();
     await clearConnection();
+    const clearReports = Promise.all([clearCachedAiReports().catch(() => {}), clearAiReportHistory().catch(() => {})]);
     setSite(null);
-    setServerUrl(null);
+    setConnection(null);
     setFilters([]);
+    await clearReports;
   }
 
   function selectTimeZone(nextTimeZone: string) {
@@ -87,17 +94,24 @@ export function SessionProvider({ children }: PropsWithChildren) {
 
   async function connected(url: string) {
     setWidgetContext(null, null, timeZone);
+    const clearReports = Promise.all([clearCachedAiReports().catch(() => {}), clearAiReportHistory().catch(() => {})]);
+    const nextConnection = { serverUrl: url, connectionId: null };
     setSite(null);
     setFilters([]);
-    setServerUrl(url);
-    await clearSelectedSite().catch(() => {});
+    setConnection(nextConnection);
+    const restoreIdentity = loadConnection().then(saved => {
+      if (saved?.baseUrl === url && saved.connectionId) {
+        setConnection(current => current === nextConnection ? { serverUrl: url, connectionId: saved.connectionId } : current);
+      }
+    }).catch(() => {});
+    await Promise.all([restoreIdentity, clearSelectedSite().catch(() => {}), clearReports]);
   }
 
   const analyticsContext = useMemo<AnalyticsQueryContext | null>(() => serverUrl && site ? ({
     serverUrl, siteId: site.id, dateRange, timeZone, filters,
   }) : null, [dateRange, filters, serverUrl, site, timeZone]);
 
-  return <SessionContext value={{ ready, serverUrl, site, dateRange, timeZone, filters, analyticsContext,
+  return <SessionContext value={{ ready, serverUrl, connectionId, site, dateRange, timeZone, filters, analyticsContext,
     selectDateRange, selectTimeZone, selectFilters: setFilters, selectSite, disconnect, connected }}>{children}</SessionContext>;
 }
 

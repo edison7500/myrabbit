@@ -44,6 +44,24 @@ function zonedDate(now: Date, timeZone: string) {
   return `${value('year')}-${value('month')}-${value('day')}`;
 }
 
+export function analyticsDayStart(day: string, timeZone: string) {
+  const approximate = Date.parse(`${day}T00:00:00Z`);
+  const date = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const oneDay = 86_400_000;
+  let lower = approximate - oneDay;
+  let upper = approximate + oneDay;
+  // Find the local date boundary even where daylight saving skips midnight.
+  while (lower + 1000 < upper) {
+    const midpoint = Math.floor((lower + upper) / 2000) * 1000;
+    const parts = date.formatToParts(midpoint);
+    const get = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value;
+    const localDate = `${get('year')}-${get('month')}-${get('day')}`;
+    if (localDate < day) lower = midpoint;
+    else upper = midpoint;
+  }
+  return upper;
+}
+
 export function shiftDate(value: string, days: number) {
   const [year, month, day] = value.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, day + days));

@@ -1,3 +1,4 @@
+import { useLanguage } from '@/stores/language';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useSession } from '@/stores/session';
 import { useTheme } from '@/stores/theme';
@@ -22,11 +23,12 @@ type Props = {
 };
 
 export function SiteSwitcher({ siteLabel, navbar = false, width }: { siteLabel: string; navbar?: boolean; width?: number }) {
+  const { text } = useLanguage();
   const { colors, scheme } = useTheme();
   const { serverUrl, site } = useSession();
   const styles = themedStyles[scheme];
   return <Link href="/sites" push asChild><Pressable accessibilityRole="button"
-    accessibilityLabel={`Switch site. Current site: ${siteLabel}`} style={navbar ? { ...styles.siteButton, flex: 0, width } : styles.siteButton}>
+    accessibilityLabel={text(`Switch site. Current site: ${siteLabel}`, `切换站点。当前站点：${siteLabel}`)} style={navbar ? { ...styles.siteButton, flex: 0, width } : styles.siteButton}>
     <SiteIcon serverUrl={serverUrl} domain={site?.domain} size={17} />
     <Text numberOfLines={1} style={[styles.siteText, navbar && { color: colors.text, fontWeight: '600' }]}>{siteLabel}</Text>
     <ChevronDown size={16} color={colors.muted} accessible={false} />

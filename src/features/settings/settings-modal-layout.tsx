@@ -5,22 +5,24 @@ import { Stack } from 'expo-router/stack';
 import { X } from 'lucide-react-native';
 import { ActivityIndicator, Platform, Pressable } from 'react-native';
 
+import { useLanguage } from '@/stores/language';
 import { useSession } from '@/stores/session';
 
 export default function SettingsModalLayout() {
+  const { text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const { ready, site } = useSession();
   const parent = useNavigation('/');
   const router = useRouter();
-  if (!ready) return <ActivityIndicator accessibilityLabel="Loading connection" />;
+  if (!ready) return <ActivityIndicator accessibilityLabel={text('Loading connection', '正在加载连接')} />;
 
   function close() {
     if (site && parent.canGoBack()) parent.goBack();
     else router.dismissTo('/');
   }
 
-  const renderClose = () => <Pressable accessibilityRole="button" accessibilityLabel="Close settings"
+  const renderClose = () => <Pressable accessibilityRole="button" accessibilityLabel={text('Close settings', '关闭设置')}
     onPress={close} style={({ pressed }) => [styles.close, pressed && { opacity: 0.65 }]}>
     <X size={20} color={process.env.EXPO_OS === 'ios' ? colors.text : colors.muted} accessible={false} />
   </Pressable>;
@@ -42,9 +44,9 @@ export default function SettingsModalLayout() {
       headerBackButtonDisplayMode: 'minimal',
       headerRight: renderClose,
     }}>
-      <Stack.Screen name="connect" options={{ title: 'Connection setup' }} />
-      <Stack.Screen name="connection-form" options={{ title: 'Connect to Rybbit' }} />
-      <Stack.Screen name="sites" options={{ title: 'Sites' }} />
+      <Stack.Screen name="connect" options={{ title: text('Connection setup', '连接设置') }} />
+      <Stack.Screen name="connection-form" options={{ title: text('Connect to Rybbit', '连接到 Rybbit') }} />
+      <Stack.Screen name="sites" options={{ title: text('Sites', '站点') }} />
     </Stack>
   </>;
 }

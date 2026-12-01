@@ -67,6 +67,8 @@ Xcode 27 requires the UIKit scene lifecycle at launch. This SDK 57 project uses 
 
 For Xcode 27.1 / Swift 6.4, `expo-build-properties` sets `ios.usePrecompiledModules: false` so Expo modules compile with the active toolchain. The SDK 57 precompiled Swift 6.3.1 modules can fail to import with `cannot find type '__ObjC::expo' in scope` followed by an `ExpoModulesCore` compiler/SDK mismatch. Apply this setting with `npx expo prebuild --platform ios` before rebuilding Release. The first native build takes longer because Expo modules are built from source; React Native's prebuilt core remains enabled.
 
+Xcode 27.2's **Update to recommended settings** can set the Expo pod's deployment target to `$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)`, which resolves to iOS 17.0. MyRabbit still targets iOS 16.4, so Swift fails to import Expo. From the repository root, run `(cd ios && pod install --deployment --no-repo-update)` to regenerate the Pods project from `Podfile.lock`. Reopen `ios/MyRabbit.xcworkspace`, choose **Product → Clean Build Folder**, and rebuild. Skip recommended-settings updates for the generated Pods project to preserve the targets selected by CocoaPods.
+
 After switching Xcode/SDK versions, ExpoModulesJSI may also reuse an incompatible cached framework even when the Swift version is unchanged ([upstream issue](https://github.com/expo/expo/issues/50365)). After prebuild/Pod installation, rebuild its device slice with Expo's own script before building the app:
 
 ```sh

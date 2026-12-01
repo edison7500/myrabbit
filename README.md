@@ -23,6 +23,7 @@ MyRabbit brings your [Rybbit](https://rybbit.com/) website analytics to your pho
 ## Features
 
 - **Dashboard:** unique users, sessions, pageviews, pages per session, bounce rate, and session duration, with previous-period comparisons when available and selectable date ranges. Each card opens Metric Trends and takes you to its chart. All six charts are on the same scrollable page in Dashboard order.
+- **AI reports** use an Ollama or OpenRouter model to interpret the selected Dashboard period. Generate a report on demand below the metrics.
 - **Metric chart orientation:** Metric Trends follows device rotation. In landscape, the chart opened from the Dashboard fills the screen. Rotate upright to return to the chart list. Each chart's fullscreen button opens it in the current orientation with a native fade. Safe areas and scrollable details support smaller screens and larger text.
 - **iOS Home Screen widgets:** Small shows unique users; Medium shows users, pageviews, and bounce rate; Large shows all six metrics, the site, and the last successful update. Widgets follow the app’s reporting period up to seven days and show unfiltered totals for the selected site and analytics timezone.
 - **Traffic exploration:** visitor/pageview charts, referrers, content, technology, locations, events, and a weekly trends heatmap, with detailed rankings. Browser, device, operating system, screen size, and referrer rows use matching Lucide icons in both previews and full lists, with light/dark appearance support.
@@ -32,8 +33,9 @@ MyRabbit brings your [Rybbit](https://rybbit.com/) website analytics to your pho
 - **Realtime activity:** the latest 100 sessions from the last 30 minutes, expandable visitor details, and refreshes every 30 seconds while visible and active.
 - **Cloud and self-hosted connections:** test your server URL and API key before saving, then switch between accessible sites. One saved connection is supported at a time.
 - **Website icons:** the site switcher, site list, and Settings show the website favicon when available. MyRabbit checks the configured Rybbit server first, then the site's HTTPS `/favicon.ico`. The globe appears while loading and when no usable icon is available.
-- **Appearance:** Light, Dark, or Auto to follow your device.
-- **iOS navigation:** system-native tabs stay expanded while scrolling. Health-style large navigation titles collapse into compact titles as content scrolls, with native scroll-edge materials and system accessibility support. Tap the active tab to return to the top. Lucide icons are preserved. Android keeps its existing navigation.
+- **Appearance:** Open the Theme row in Settings to choose Light, Dark, or Auto to follow your device.
+- **Language:** Open Settings → Language to switch between English (the default) and Simplified Chinese (简体中文). MyRabbit applies the language immediately and remembers it across app launches and browser refreshes.
+- **iOS navigation:** system-native tabs stay expanded while scrolling. Health-style large navigation titles collapse into compact titles as content scrolls, with native scroll-edge materials and system accessibility support. Back buttons display the system arrow. Tap the active tab to return to the top. Lucide icons are preserved. Android keeps its existing navigation.
 - **Local credential storage:** API keys stay in SecureStore on iOS and Android. Browser previews keep credentials in memory only and require reconnecting after refresh.
 
 ## Screenshots
@@ -51,6 +53,22 @@ Authentic Android screenshots are still pending and will be added to this page a
 3. Tap **Test Connection**, then **Save & Continue** after verification. MyRabbit opens the first accessible site; use the site switcher to choose another.
 
 You need an existing Rybbit site with analytics data. MyRabbit does not create server-side sites or sign in with a username/password. Removing a connection clears only local credentials and site selection; your Rybbit sites and analytics remain on the server. Self-hosted API availability varies by server version; browser previews also require server CORS support.
+
+### AI reports
+
+Open **Settings → AI Provider**, then tap **Ollama** or **OpenRouter** to open its configuration page. Test the connection, choose a model, and save. Saving makes that provider active for reports. If both providers are saved, use **Use Saved Ollama Settings** or **Use Saved OpenRouter Settings** to reactivate either one.
+
+- **OpenRouter** uses an [OpenRouter API key](https://openrouter.ai/settings/keys). Select `openrouter/free` or another free model when it is available in the model list. Free routes are subject to [OpenRouter rate limits](https://openrouter.ai/docs/api-reference/limits). OpenRouter and its model provider receive the report prompt when you generate a report. See the [OpenRouter privacy policy](https://openrouter.ai/privacy).
+- **Ollama** uses a server address reachable from your device, such as `http://192.168.1.20:11434`, with a chat model installed. Ollama listens on loopback by default. Use its [local network settings](https://docs.ollama.com/faq#how-can-i-expose-ollama-on-my-network) for same-network access. Use a protected HTTPS endpoint with a trusted certificate for Android release builds. Enter a Bearer token if your HTTPS endpoint requires one. On iOS, allow local network access when prompted. In a web preview, the endpoint must allow the preview's origin in `OLLAMA_ORIGINS` or its CORS settings.
+- **Ollama Cloud** uses the native app, `https://ollama.com`, and an Ollama API key. The connection test checks the key before loading models. Cloud generation uses your account's usage credits. If a report shows HTTP 402, check [Ollama usage settings](https://ollama.com/settings).
+
+In **Dashboard**, select a period and tap **Generate report** below the metrics. MyRabbit sends the active provider the Dashboard aggregates and available evidence about traffic by time and referral-source concentration. The report leads with the main finding and gives a follow-up check when the evidence supports one.
+
+Tap the model name beside the report button to see its provider and where the aggregate data is sent in a floating tip. Tap outside the tip to close it.
+
+Each site keeps its three most recent successful reports across dates, filters, and models. Open **Recent reports** on the AI Report card to read them without using a model. Current and saved reports render Markdown formatting. iOS and Android persist the history in SQLite. Web keeps it for the current preview session. The latest report that matches the current selection appears with its generation time. **Generate again** uses the current Dashboard metrics and adds a new report when generation succeeds. Reports for Last 30 Minutes and Last 24 Hours are automatically reusable for the length of their window and can still be opened from history after that.
+
+For an existing local iOS build, run `npx expo prebuild --platform ios` and rebuild to apply the local network permission description.
 
 ## Tech Stack
 

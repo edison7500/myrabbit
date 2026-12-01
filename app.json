@@ -16,6 +16,7 @@
       "appleTeamId": "U644HLL3MX",
       "buildNumber": "1",
       "infoPlist": {
+        "NSLocalNetworkUsageDescription": "MyRabbit connects directly to the Rybbit and Ollama servers you configure on your local network.",
         "UISupportedInterfaceOrientations": [
           "UIInterfaceOrientationPortrait",
           "UIInterfaceOrientationLandscapeLeft",
@@ -73,7 +74,8 @@
           "imageWidth": 180,
           "resizeMode": "contain"
         }
-      ]
+      ],
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true,

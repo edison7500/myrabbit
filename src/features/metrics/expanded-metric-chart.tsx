@@ -1,3 +1,4 @@
+import { useLanguage } from '@/stores/language';
 import { useState, type ComponentProps } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,6 +19,7 @@ export function ExpandedMetricChart(props: Props) {
 }
 
 export function ExpandedChartContent({ title, chart, onClose }: Props) {
+  const { text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const [chartHeight, setChartHeight] = useState(0);
@@ -30,7 +32,7 @@ export function ExpandedChartContent({ title, chart, onClose }: Props) {
     }]}>
       <View style={styles.header}>
         <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>{title} trend</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close expanded chart" onPress={onClose}
+        <Pressable accessibilityRole="button" accessibilityLabel={text('Close expanded chart', '关闭全屏图表')} onPress={onClose}
           hitSlop={4} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
           <X size={24} color={colors.text} strokeWidth={2} accessible={false} />
         </Pressable>

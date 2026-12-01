@@ -1,8 +1,9 @@
 import { Stack } from 'expo-router/stack';
+import type { PropsWithChildren } from 'react';
 import { Platform } from 'react-native';
 import { useTheme } from '@/stores/theme';
 
-export function TabStack({ title }: { title: string }) {
+export function TabStack({ title, children }: PropsWithChildren<{ title: string }>) {
   const { colors } = useTheme();
   return <Stack screenOptions={{
     orientation: 'portrait',
@@ -14,11 +15,12 @@ export function TabStack({ title }: { title: string }) {
     headerTitleStyle: { color: colors.text },
     headerLargeTitleStyle: { color: colors.text },
     headerTintColor: colors.accent,
+    headerBackButtonDisplayMode: 'minimal',
     headerShadowVisible: false,
     headerLargeTitleShadowVisible: false,
     headerBlurEffect: Number.parseInt(String(Platform.Version), 10) >= 26 ? 'none' : 'systemChromeMaterial',
     contentStyle: { backgroundColor: colors.background },
   }}>
-    <Stack.Screen name="index" />
+    {children ?? <Stack.Screen name="index" />}
   </Stack>;
 }

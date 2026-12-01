@@ -1,3 +1,5 @@
+import { useLanguage } from '@/stores/language';
+import { localizeError } from '@/localization/errors';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
 import { ArrowRight, ChevronDown, ChevronRight, Eye, Globe, Laptop, Link2, MousePointerClick, Rabbit, RefreshCw, Smartphone, Tablet } from 'lucide-react-native';
@@ -19,6 +21,7 @@ export default function RealtimeScreen() {
 }
 
 export function RealtimeTable({ loadSessions = getRealtimeSessions }: { loadSessions?: Loader }) {
+  const { language, text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const { serverUrl, site, timeZone } = useSession();
@@ -73,7 +76,7 @@ export function RealtimeTable({ loadSessions = getRealtimeSessions }: { loadSess
     return () => { active = false; clearTimeout(timer); controller?.abort(); subscription.remove(); refresh.current = () => {}; };
   }, [loadSessions, serverUrl, site]));
   useFocusEffect(useCallback(() => {
-    const renderRefresh = () => <Pressable accessibilityRole="button" accessibilityLabel="Refresh realtime visits"
+    const renderRefresh = () => <Pressable accessibilityRole="button" accessibilityLabel={text('Refresh realtime visits', '刷新实时访问')}
       accessibilityState={{ disabled: busy, busy }} disabled={busy}
       onPress={() => refresh.current()} style={({ pressed }) => [styles.refresh, pressed && { opacity: 0.6 }]}>
       <RefreshIcon busy={busy} />
@@ -83,8 +86,9 @@ export function RealtimeTable({ loadSessions = getRealtimeSessions }: { loadSess
       unstable_headerRightItems: () => [{ type: 'custom', element: renderRefresh(), hidesSharedBackground: process.env.EXPO_OS !== 'ios' }],
     });
     return () => navigation.setOptions({ headerRight: undefined, unstable_headerRightItems: undefined });
-  }, [busy, navigation, styles.refresh]));
-  const time = (date: string | number) => new Date(date).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone });
+  }, [busy, navigation, styles.refresh, text]));
+  const time = (date: string | number) => new Date(date).toLocaleTimeString(language === 'zh-Hans' ? language : undefined, { hour: 'numeric', minute: '2-digit', timeZone });
+  const errorMessage = localizeError(error, language);
   return <SafeAreaView edges={['left', 'right']} style={styles.root}>
     <FlatList data={rows ?? []} keyExtractor={row => row.session_id}
       contentInsetAdjustmentBehavior="automatic"
@@ -94,21 +98,21 @@ export function RealtimeTable({ loadSessions = getRealtimeSessions }: { loadSess
         <View style={styles.headingRow}>
           <View style={{ flex: 1, gap: 6 }}>
             <Text selectable numberOfLines={1} style={styles.site}>{site?.name || site?.domain}</Text>
-            <Text style={styles.secondary}>Last 30 minutes · Latest 100 sessions</Text>
+            <Text style={styles.secondary}>{text('Last 30 minutes · Latest 100 sessions', '最近 30 分钟 · 最新 100 次会话')}</Text>
           </View>
         </View>
         <View style={styles.headingRow}>
-          <Text style={styles.count}>{rows === null ? 'Recent visits' : `${rows.length}${rows.length === 100 ? '+' : ''} recent sessions`}</Text>
-          <Text style={styles.secondary}>{updated ? `Updated ${time(updated)}` : 'Connecting…'}</Text>
+          <Text style={styles.count}>{rows === null ? text('Recent visits', '近期访问') : text(`${rows.length}${rows.length === 100 ? '+' : ''} recent sessions`, `近期会话 ${rows.length}${rows.length === 100 ? '+' : ''} 次`)}</Text>
+          <Text style={styles.secondary}>{updated ? text(`Updated ${time(updated)}`, `更新于 ${time(updated)}`) : text('Connecting…', '正在连接…')}</Text>
         </View>
-        {error ? <ErrorState message={rows ? `${error} Showing the last successful update.` : error} onRetry={() => refresh.current()} /> : null}
+        {error ? <ErrorState message={rows ? text(`${errorMessage} Showing the last successful update.`, `${errorMessage}当前显示上次成功更新的数据。`) : errorMessage} onRetry={() => refresh.current()} /> : null}
       </View>}
-      ListEmptyComponent={rows === null && !error ? <LoadingState variant="realtime" message="Loading recent visits…" /> : rows !== null ? <EmptyState message="No visits in the last 30 minutes. This table refreshes every 30 seconds." /> : null}
+      ListEmptyComponent={rows === null && !error ? <LoadingState variant="realtime" message={text('Loading recent visits…', '正在加载近期访问…')} /> : rows !== null ? <EmptyState message={text('No visits in the last 30 minutes. This table refreshes every 30 seconds.', '最近 30 分钟内没有访问。列表每 30 秒刷新一次。')} /> : null}
       ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
       renderItem={({ item }) => <SessionRow session={item} wide={wide} active={sessionIsActive(item.session_end, now)}
         timestamp={time(item.session_start)} expanded={expanded === item.session_id}
         onPress={() => setExpanded(expanded === item.session_id ? null : item.session_id)} />}
-      ListFooterComponent={rows?.length ? <Text style={styles.footer}>Refreshes every 30 seconds · Green dot: activity within 5 minutes</Text> : null}
+      ListFooterComponent={rows?.length ? <Text style={styles.footer}>{text('Refreshes every 30 seconds · Green dot: activity within 5 minutes', '每 30 秒刷新一次 · 绿点表示最近 5 分钟内有活动')}</Text> : null}
     />
   </SafeAreaView>;
 }
@@ -134,10 +138,20 @@ function RefreshIcon({ busy }: { busy: boolean }) {
 function SessionRow({ session: row, wide, active, timestamp, expanded, onPress }: {
   session: RealtimeSession; wide: boolean; active: boolean; timestamp: string; expanded: boolean; onPress: () => void;
 }) {
+  const { language, text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
-  const identity = visitorIdentity(row.user_id || row.session_id, colors);
+  const identity = visitorIdentity(row.user_id || row.session_id, colors, language);
   const name = row.identified_user_id || identity.name;
+  const unknown = text('Unknown', '未知');
+  const pageviewsLabel = text(`${row.pageviews ?? unknown} pageviews`, `浏览量 ${row.pageviews ?? unknown}`);
+  const eventsLabel = text(`${row.events ?? unknown} events`, `事件数 ${row.events ?? unknown}`);
+  const countryLabel = row.country || text('Unknown country', '未知国家或地区');
+  const activityLabel = active ? text('recently active', '近期活跃') : text('inactive', '不活跃');
+  const detailsLabel = text(
+    `${name}, ${countryLabel}, ${pageviewsLabel}, ${activityLabel}, show visit details`,
+    `${name}，${countryLabel}，${pageviewsLabel}，${activityLabel}，显示访问详情`,
+  );
   const flag = countryFlag(row.country);
   const Device = row.device_type === 'mobile' ? Smartphone : row.device_type === 'tablet' ? Tablet : row.device_type === 'desktop' ? Laptop : Globe;
   const Chevron = expanded ? ChevronDown : ChevronRight;
@@ -148,12 +162,12 @@ function SessionRow({ session: row, wide, active, timestamp, expanded, onPress }
   </View>;
   const badges = <View style={[styles.badges, wide && { width: 290 }]}>
     <Device size={18} color={colors.muted} accessible={false} />
-    <View style={styles.badge} accessibilityLabel={`${row.pageviews ?? 'Unknown'} pageviews`}><Eye color={colors.accent} size={16} accessible={false} /><Text style={styles.badgeText}>{row.pageviews ?? '—'}</Text></View>
-    <View style={styles.badge} accessibilityLabel={`${row.events ?? 'Unknown'} events`}><MousePointerClick color={colors.warning} size={16} accessible={false} /><Text style={styles.badgeText}>{row.events ?? '—'}</Text></View>
-    <View style={[styles.badge, { flexShrink: 1 }]}><Link2 size={15} color={colors.muted} accessible={false} /><Text numberOfLines={1} style={[styles.badgeText, { flexShrink: 1 }]}>{referrerLabel(row.referrer)}</Text></View>
+    <View style={styles.badge} accessibilityLabel={pageviewsLabel}><Eye color={colors.accent} size={16} accessible={false} /><Text style={styles.badgeText}>{row.pageviews ?? '—'}</Text></View>
+    <View style={styles.badge} accessibilityLabel={eventsLabel}><MousePointerClick color={colors.warning} size={16} accessible={false} /><Text style={styles.badgeText}>{row.events ?? '—'}</Text></View>
+    <View style={[styles.badge, { flexShrink: 1 }]}><Link2 size={15} color={colors.muted} accessible={false} /><Text numberOfLines={1} style={[styles.badgeText, { flexShrink: 1 }]}>{referrerLabel(row.referrer, language)}</Text></View>
   </View>;
   return <View style={styles.card}>
-    <Pressable accessibilityRole="button" accessibilityLabel={`${name}, ${row.country || 'Unknown country'}, ${row.pageviews ?? 'Unknown'} pageviews, ${active ? 'recently active' : 'inactive'}, show visit details`}
+    <Pressable accessibilityRole="button" accessibilityLabel={detailsLabel}
       accessibilityState={{ expanded }} onPress={onPress} style={({ pressed }) => [styles.row, pressed && { opacity: 0.65 }]}>
       <View style={[styles.summary, !wide && { flexWrap: 'wrap' }]}>
         <View style={[styles.identity, { width: wide ? 220 : undefined, flex: wide ? undefined : 1 }]}>
@@ -169,16 +183,16 @@ function SessionRow({ session: row, wide, active, timestamp, expanded, onPress }
         </View>
         {!wide ? <Chevron size={18} color={colors.muted} accessible={false} /> : null}
         {wide ? badges : null}{wide ? route : null}
-        {wide ? <Text style={styles.timestamp}>{timestamp} · {sessionDuration(row.session_duration)}</Text> : null}
+        {wide ? <Text style={styles.timestamp}>{timestamp} · {sessionDuration(row.session_duration, language)}</Text> : null}
         {wide ? <Chevron size={18} color={colors.muted} accessible={false} /> : null}
       </View>
-      {!wide ? <>{badges}{route}<Text style={styles.timestamp}>{timestamp} · {sessionDuration(row.session_duration)}</Text></> : null}
+      {!wide ? <>{badges}{route}<Text style={styles.timestamp}>{timestamp} · {sessionDuration(row.session_duration, language)}</Text></> : null}
     </Pressable>
     {expanded ? <View style={styles.details}>{[
-      ['Visitor ID', row.user_id || 'Unknown'], ['Session', row.session_id],
-      ['Location', [row.city, row.region, row.country].filter(Boolean).join(', ') || 'Unknown'],
-      ['Device', [row.browser, row.operating_system, row.device_type].filter(Boolean).join(' · ') || 'Unknown'],
-      ['Source', row.referrer || 'Direct'], ['Entry page', row.entry_page || '—'], ['Latest page', row.exit_page || '—'],
+      [text('Visitor ID', '访客 ID'), row.user_id || unknown], [text('Session', '会话'), row.session_id],
+      [text('Location', '位置'), [row.city, row.region, row.country].filter(Boolean).join(text(', ', '，')) || unknown],
+      [text('Device', '设备'), [row.browser, row.operating_system, row.device_type].filter(Boolean).join(' · ') || unknown],
+      [text('Source', '来源'), row.referrer || text('Direct', '直接访问')], [text('Entry page', '入口页'), row.entry_page || '—'], [text('Latest page', '最后浏览页'), row.exit_page || '—'],
     ].map(([label, value]) => <View key={label} style={{ gap: 4 }}><Text style={styles.secondary}>{label}</Text><Text selectable style={styles.detailText}>{value}</Text></View>)}</View> : null}
   </View>;
 }

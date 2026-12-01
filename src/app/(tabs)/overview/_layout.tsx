@@ -1,5 +1,7 @@
 import { TabStack } from '@/components/tab-stack';
+import { useLanguage } from '@/stores/language';
 
 export default function Layout() {
-  return <TabStack title="Dashboard" />;
+  const { text } = useLanguage();
+  return <TabStack title={text('Dashboard', '概览')} />;
 }

@@ -1,3 +1,4 @@
+import { useLanguage } from '@/stores/language';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
 import { View } from 'react-native';
@@ -34,11 +35,12 @@ function Row({ site = false }: { site?: boolean }) {
   </View>;
 }
 
-export function LoadingSkeleton({ variant = 'list', label = 'Loading content' }: { variant?: Variant; label?: string }) {
+export function LoadingSkeleton({ variant = 'list', label }: { variant?: Variant; label?: string }) {
   const { scheme } = useTheme();
   const styles = themedStyles[scheme];
+  const { text } = useLanguage();
   const reducedMotion = useReducedMotion();
-  return <View accessibilityRole="progressbar" accessibilityLabel={label} style={styles.container}>
+  return <View accessibilityRole="progressbar" accessibilityLabel={label ?? text('Loading content', '正在加载内容')} style={styles.container}>
     <Animated.View accessible={false} importantForAccessibility="no-hide-descendants"
       style={[styles.content, !reducedMotion && {
         animationName: pulse,

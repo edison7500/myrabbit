@@ -113,11 +113,85 @@ test('secure storage failure is surfaced and can be retried without retesting', 
 });
 test('native persistence uses SecureStore and Web persistence stays in memory', async () => {
   const values = new Map();
-  const storageLoad = require('./load-source.cjs')({ 'expo-secure-store': { setItemAsync: async (k, v) => values.set(k, v), getItemAsync: async k => values.get(k) } });
+  const secureStore = { setItemAsync: async (k, v) => values.set(k, v), getItemAsync: async k => values.get(k) };
+  const storageLoad = require('./load-source.cjs')({ 'expo-secure-store': secureStore });
   const native = storageLoad('src/storage/connection.ts');
-  await native.saveConnection({ ...draft, baseUrl: 'https://example.test' });
-  assert.equal(values.size, 1); assert.equal((await native.loadConnection()).apiKey, draft.apiKey);
-  const web = storageLoad('src/storage/connection.web.ts'); await web.saveConnection(draft);
-  assert.equal((await web.loadConnection()).apiKey, draft.apiKey);
-  const freshWeb = require('./load-source.cjs')()('src/storage/connection.web.ts'); assert.equal(await freshWeb.loadConnection(), null);
+  const config = { ...draft, baseUrl: 'https://example.test' };
+  await native.saveConnection(config);
+  const saved = await native.loadConnection();
+  assert.equal(values.size, 1);
+  assert.equal(saved.apiKey, draft.apiKey);
+  assert.match(saved.connectionId, /^[0-9a-f]{32}$/);
+  const restartedNative = require('./load-source.cjs')({ 'expo-secure-store': secureStore })('src/storage/connection.ts');
+  assert.equal((await restartedNative.loadConnection()).connectionId, saved.connectionId);
+  await native.saveConnection(config);
+  assert.notEqual((await native.loadConnection()).connectionId, saved.connectionId);
+
+  const web = storageLoad('src/storage/connection.web.ts');
+  await web.saveConnection(draft);
+  const preview = await web.loadConnection();
+  assert.equal(preview.apiKey, draft.apiKey);
+  assert.match(preview.connectionId, /^[0-9a-f]{32}$/);
+  await web.saveConnection(draft);
+  assert.notEqual((await web.loadConnection()).connectionId, preview.connectionId);
+  const freshWeb = require('./load-source.cjs')()('src/storage/connection.web.ts');
+  assert.equal(await freshWeb.loadConnection(), null);
 });
+
+test('a legacy connection remains usable after a failed migration, then gets one durable identity', async () => {
+  const config = { ...draft, baseUrl: 'https://example.test/analytics' };
+  const legacy = JSON.stringify(config);
+  let record = legacy;
+  let attempts = 0;
+  const secureStore = {
+    getItemAsync: async () => record,
+    async setItemAsync(_, value) {
+      if (++attempts === 1) throw new Error('SecureStore unavailable');
+      record = value;
+    },
+  };
+  const storage = require('./load-source.cjs')({ 'expo-secure-store': secureStore })('src/storage/connection.ts');
+  assert.deepEqual(await storage.loadConnection(), { ...config, connectionId: null });
+  assert.equal(record, legacy);
+
+  const [first, second] = await Promise.all([storage.loadConnection(), storage.loadConnection()]);
+  assert.equal(attempts, 2);
+  assert.deepEqual(first, second);
+  assert.match(first.connectionId, /^legacy-[0-9a-f]{32}$/);
+  const restarted = require('./load-source.cjs')({ 'expo-secure-store': secureStore })('src/storage/connection.ts');
+  assert.equal((await restarted.loadConnection()).connectionId, first.connectionId);
+  assert.equal(attempts, 2);
+});
+
+for (const action of ['replace', 'remove']) {
+  test(`legacy migration cannot overwrite a concurrent ${action}`, async () => {
+    const config = { ...draft, baseUrl: 'https://example.test' };
+    const oldRead = deferred();
+    const beganRead = deferred();
+    const legacy = JSON.stringify(config);
+    let record = legacy;
+    let reads = 0;
+    const loadStore = require('./load-source.cjs')({ 'expo-secure-store': {
+      async getItemAsync() {
+        if (++reads !== 1) return record;
+        beganRead.resolve();
+        return oldRead.promise;
+      },
+      async setItemAsync(_, value) { record = value; },
+      async deleteItemAsync() { record = null; },
+    } });
+    const storage = loadStore('src/storage/connection.ts');
+    const pending = storage.loadConnection();
+    await beganRead.promise;
+    if (action === 'replace') await storage.saveConnection({ ...config, apiKey: 'replacement-credential' });
+    else await storage.clearConnection();
+    oldRead.resolve(legacy);
+
+    const loaded = await pending;
+    if (action === 'replace') {
+      assert.equal(loaded.apiKey, 'replacement-credential');
+      assert.match(loaded.connectionId, /^[0-9a-f]{32}$/);
+    } else assert.equal(loaded, null);
+    assert.deepEqual(await storage.loadConnection(), loaded);
+  });
+}
