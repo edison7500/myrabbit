@@ -12,4 +12,7 @@ export type SettingsTableRow = {
   testID?: string;
 };
 
-export type SettingsTableProps = { rows: readonly SettingsTableRow[] };
+export type SettingsTableProps = {
+  rows: readonly SettingsTableRow[];
+  stackValues?: boolean;
+};

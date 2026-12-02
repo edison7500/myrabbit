@@ -16,6 +16,7 @@ const savedOpenRouter = { provider: 'openrouter', apiKey: 'router-token', model:
 
 async function settings(t, { initial = null, other = null, read, readStatus, list, listOpenRouter, save } = {}) {
   const requests = [], openRouterRequests = [];
+  const removalPrompts = [];
   let stored = [other, initial].filter(Boolean).reduce(withSavedAiReportConfig, emptyAiReportRecord);
   let page = initial?.provider ?? 'ollama';
   let focused = true;
@@ -24,7 +25,10 @@ async function settings(t, { initial = null, other = null, read, readStatus, lis
     '@expo/ui': { Host: 'Host', Picker },
     'expo-router': { useFocusEffect: effect => React.useEffect(() => focused ? effect() : undefined, [effect, focused]) },
     'lucide-react-native': { Cloud: 'Cloud', Server: 'Server', Sparkles: 'Sparkles' },
-    'react-native': { View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ActivityIndicator: 'Progress', StyleSheet: { create: value => value } },
+    'react-native': {
+      View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ActivityIndicator: 'Progress', StyleSheet: { create: value => value },
+      Alert: { alert: (...args) => { removalPrompts.push(args); } },
+    },
     '@/components/analytics-ui': { Surface: 'Surface' },
     '@/components/screen': { Screen: 'Screen' },
     '@/components/settings-table': { SettingsTable: 'SettingsTable' },
@@ -73,13 +77,18 @@ async function settings(t, { initial = null, other = null, read, readStatus, lis
   const input = label => tree.root.findAllByType('TextInput').find(node => node.props.accessibilityLabel === label);
   const picker = (id = 'ollama-model-picker') => tree.root.findAllByType('Picker').find(node => node.props.testID === id);
   return {
-    button, input, requests, openRouterRequests, picker,
+    button, input, requests, openRouterRequests, picker, removalPrompts,
     stored: (provider = 'ollama') => getSavedAiReportConfig(stored, provider),
     active: () => stored.activeProvider,
     text: () => tree.root.findAllByType('Text').map(node => [node.props.children].flat().join('')).join('\n'),
     alert: () => tree.root.findAllByType('Text').find(node => node.props.accessibilityRole === 'alert')?.props.children,
     async edit(label, value) { await act(async () => input(label).props.onChangeText(value)); },
     async press(label) { await act(async () => { void button(label).props.onPress(); }); },
+    async respondToRemoval(action) {
+      const [, , buttons, options] = removalPrompts.at(-1);
+      const respond = action === 'dismiss' ? options.onDismiss : buttons.find(item => item.style === action).onPress;
+      await act(async () => respond());
+    },
     async navigate(location) { await act(async () => { page = location; tree.update(screen(page)); }); },
     async mountTable(location) {
       const root = await mount(location);
@@ -117,6 +126,16 @@ test('Ollama settings test explicitly, save a selected installed model and remov
   assert.deepEqual(view.stored(), { provider: 'ollama', baseUrl: 'https://local.example.test', apiKey: 'sample-token', model: 'second-model' });
   assert.match(view.text(), /Saved model: second-model/);
   await view.press('Remove Ollama Settings');
+  assert.equal(view.removalPrompts[0][0], 'Remove Ollama settings?');
+  assert.equal(view.stored()?.model, 'second-model');
+  await view.press('Remove Ollama Settings');
+  assert.equal(view.removalPrompts.length, 1);
+  await view.respondToRemoval('cancel');
+  assert.equal(view.stored()?.model, 'second-model');
+  assert.match(view.text(), /Ollama settings saved/);
+  assert.equal(view.picker().props.selectedValue, 'second-model');
+  await view.press('Remove Ollama Settings');
+  await view.respondToRemoval('destructive');
   assert.equal(view.stored(), null);
   assert.equal(view.input(url).props.value, '');
   assert.equal(view.input(key).props.value, '');
@@ -280,6 +299,12 @@ test('saved providers activate explicitly and can be removed independently', asy
   assert.match(view.text(), /OpenRouter is active for reports/);
   assert.deepEqual(view.stored(), savedConfig);
   await view.press('Remove OpenRouter Settings');
+  assert.equal(view.removalPrompts[0][0], 'Remove OpenRouter settings?');
+  await view.respondToRemoval('dismiss');
+  assert.deepEqual(view.stored('openrouter'), savedOpenRouter);
+  assert.equal(view.active(), 'openrouter');
+  await view.press('Remove OpenRouter Settings');
+  await view.respondToRemoval('destructive');
   assert.equal(view.active(), null);
   assert.equal(view.stored('openrouter'), null);
   assert.deepEqual(view.stored(), savedConfig);
@@ -300,6 +325,7 @@ test('Settings shows one linked AI Provider row and both navigation levels updat
   ]);
   assert.equal(providers.screen().title, 'AI Provider');
   assert.equal(providers.screen().description, null);
+  assert.equal(providers.screen().automaticallyAdjustKeyboardInsets, false);
   assert.deepEqual(providers.rows().map(({ label, href, selected }) => ({ label, href, selected })), [
     { label: 'Ollama', href: '/(tabs)/settings/ai-provider/ollama', selected: true },
     { label: 'OpenRouter', href: '/(tabs)/settings/ai-provider/openrouter', selected: false },
@@ -307,15 +333,18 @@ test('Settings shows one linked AI Provider row and both navigation levels updat
 
   await view.navigate('openrouter');
   assert.equal(home.rows()[0].value, 'Ollama');
-  await view.press('Use Saved OpenRouter Settings');
+  await view.press('Test Connection');
+  await view.press('Save OpenRouter Settings');
   assert.equal(home.rows()[0].value, 'OpenRouter');
   assert.deepEqual(providers.rows().map(row => row.selected), [false, true]);
   assert.equal(providers.rows()[1].value, 'Active');
 
   await view.press('Remove OpenRouter Settings');
+  await view.respondToRemoval('destructive');
   assert.equal(home.rows()[0].value, 'Not configured');
   assert.deepEqual(providers.rows().map(row => row.selected), [false, false]);
-  assert.equal(view.requests.length + view.openRouterRequests.length, 0);
+  assert.equal(view.requests.length, 0);
+  assert.equal(view.openRouterRequests.length, 1);
 });
 
 test('AI Provider status reports loading and an unavailable record without breaking its navigation row', async t => {

@@ -46,6 +46,8 @@ const translations: Readonly<Record<string, string>> = {
   'Choose a provider in Settings to generate reports.': '请在设置中选择 AI 提供方以生成报告。',
   'This report could not be saved to history.': '无法将此报告保存到历史记录。',
   'Could not generate a report. Try again.': '无法生成报告，请重试。',
+  'No analytics were recorded in the last 7 complete days.': '最近 7 个完整自然日暂无分析数据。',
+  'The model replied in a different language. Try again or choose another model.': '模型返回的语言与所选语言不符。请重试或更换模型。',
   'Could not load appearance. Using Auto.': '无法加载外观设置，已使用自动模式。',
   'Could not save appearance. Please try again.': '无法保存外观设置，请重试。',
 };

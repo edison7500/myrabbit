@@ -24,6 +24,7 @@ import { metricDefinitions, metricOrder, type MetricType } from './metric-types'
 
 type DetailProps = { anchor: MetricType; loadDetail?: typeof loadMetricDetail };
 type ChartProps = ComponentProps<typeof TrendChart>;
+const metricListMinWideHeight = 500;
 
 export default function MetricDetailScreen(props: DetailProps) {
   const { analyticsContext } = useSession();
@@ -46,7 +47,8 @@ function MetricDetail({ anchor, loadDetail = loadMetricDetail }: DetailProps) {
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
   const { width, height } = useWindowDimensions();
-  const landscape = process.env.EXPO_OS !== 'web' && width > height;
+  // Wide windows with room for the list include foldable inner displays.
+  const compactWideWindow = process.env.EXPO_OS !== 'web' && width > height && height < metricListMinWideHeight;
   const refreshRequest = useRef<AbortController | null>(null);
   const scrollView = useRef<ScrollView | null>(null);
   const anchorFrame = useRef<number | null>(null);
@@ -77,13 +79,13 @@ function MetricDetail({ anchor, loadDetail = loadMetricDetail }: DetailProps) {
     ...focusedChart.chart,
     accessibilityLabel: text(`Expanded ${focusedChart.chart.accessibilityLabel}`, `已展开${focusedChart.chart.accessibilityLabel}`),
   };
-  const showLandscapeChart = landscape && !loading && !error && !!fullScreenChart;
+  const showCompactChart = compactWideWindow && !loading && !error && !!fullScreenChart;
 
   useFocusEffect(useCallback(() => {
     // Keep native back navigation visible for loading, empty and retry states.
-    navigation.setOptions({ headerShown: !showLandscapeChart });
+    navigation.setOptions({ headerShown: !showCompactChart });
     return () => navigation.setOptions({ headerShown: true });
-  }, [navigation, showLandscapeChart]));
+  }, [navigation, showCompactChart]));
 
   useEffect(() => {
     if (!analyticsContext) return;
@@ -138,13 +140,12 @@ function MetricDetail({ anchor, loadDetail = loadMetricDetail }: DetailProps) {
 
   function closeChart() {
     setExpandedMetric(null);
-    // In landscape the route already displays a fullscreen chart.
-    if (landscape) router.back();
+    if (showCompactChart) router.back();
   }
 
   return <>
-    <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} hidden={!!expandedMetric || showLandscapeChart} />
-    {showLandscapeChart && fullScreenChart ? (
+    <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} hidden={!!expandedMetric || showCompactChart} />
+    {showCompactChart && fullScreenChart ? (
       <ExpandedChartContent title={focusedChart.label} chart={fullScreenChart} onClose={closeChart} />
     ) : (
       <Screen navigationHeader title={title} scrollRef={setScrollView} description={

@@ -10,12 +10,31 @@ type TrafficEvidence = {
   totalChartedPageviews: number;
   sharePercent: number;
 };
-type ReferrerShare = { sessions: number; sharePercent: number };
-type ReferrerEvidence = {
-  current: ReferrerShare;
-  previous?: ReferrerShare;
-  changePercentagePoints?: number;
+type BreakdownMetrics = {
+  sessions: number;
+  sessionSharePercent: number;
+  pageviews?: number;
+  pageviewSharePercent?: number;
 };
+type BreakdownEvidence = {
+  rank: number;
+  label?: string;
+  current: BreakdownMetrics;
+  previous?: BreakdownMetrics;
+  sessionShareChangePercentagePoints?: number;
+};
+
+const breakdownDimensions = [
+  ['referrers', 'referrer'],
+  ['pages', 'pathname'],
+  ['browsers', 'browser'],
+  ['operatingSystems', 'operating_system'],
+  ['deviceTypes', 'device_type'],
+  ['countries', 'country'],
+] as const;
+type BreakdownName = (typeof breakdownDimensions)[number][0];
+type BreakdownDimension = (typeof breakdownDimensions)[number][1];
+
 type ElapsedTodayEvidence = {
   currentPageviews: number;
   previousPageviews: number;
@@ -24,11 +43,18 @@ type ElapsedTodayEvidence = {
 };
 export type AiReportEvidence = {
   peakPageviews?: TrafficEvidence;
-  leadingReferrer?: ReferrerEvidence;
+  breakdowns?: Partial<Record<BreakdownName, BreakdownEvidence[]>>;
   sameElapsedYesterday?: ElapsedTodayEvidence;
 };
 
 const evidenceTimeout = 5_000;
+const currentBreakdownLimit = 3;
+const previousBreakdownLimit = 20;
+const technologyLabels: Partial<Record<BreakdownDimension, readonly string[]>> = {
+  browser: ['Chrome', 'Chrome Mobile', 'Chromium', 'Safari', 'Mobile Safari', 'Firefox', 'Firefox Mobile', 'Edge', 'Opera', 'Brave', 'Samsung Internet'],
+  operating_system: ['Windows', 'macOS', 'Mac OS', 'iOS', 'iPadOS', 'Android', 'Linux', 'Ubuntu', 'Chrome OS', 'Chromium OS'],
+  device_type: ['Desktop', 'Mobile', 'Tablet', 'Smart TV', 'Console', 'Wearable'],
+};
 const bucketPrecision: Record<AnalyticsBucket, number> = { minute: 16, hour: 16, day: 10, week: 10, month: 7 };
 const timestamp = /^(\d{4}-\d{2}-\d{2})[ T]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/;
 
@@ -82,14 +108,34 @@ function compareElapsedPageviews(currentPageviews: number, previousPageviews: nu
   return { currentPageviews, previousPageviews, changePageviews, changePercent };
 }
 
-function summarizeReferrer(current: BreakdownItem | undefined, previous: BreakdownItem[] | undefined): ReferrerEvidence | undefined {
-  if (!current?.value.trim() || !current.count || !current.percentage) return;
-  const share = (item: BreakdownItem) => ({ sessions: item.count, sharePercent: item.percentage });
-  const baseline = previous?.find(item => item.value === current.value && item.count > 0);
-  return baseline ? {
-    current: share(current), previous: share(baseline),
-    changePercentagePoints: Number((current.percentage - baseline.percentage).toFixed(2)),
-  } : { current: share(current) };
+function safeBreakdownLabel(dimension: BreakdownDimension, value: string) {
+  const label = value.trim();
+  if (dimension === 'country' && /^[a-zA-Z]{2}$/.test(label)) return label.toUpperCase();
+  return technologyLabels[dimension]?.find(known => known.toLowerCase() === label.toLowerCase());
+}
+
+function breakdownMetrics(item: BreakdownItem, dimension: BreakdownDimension): BreakdownMetrics {
+  const metrics: BreakdownMetrics = { sessions: item.count, sessionSharePercent: item.percentage };
+  if (dimension === 'pathname') {
+    if (item.pageviews !== undefined && Number.isSafeInteger(item.pageviews)) metrics.pageviews = item.pageviews;
+    if (item.pageviewsPercentage !== undefined && item.pageviewsPercentage <= 100) metrics.pageviewSharePercent = item.pageviewsPercentage;
+  }
+  return metrics;
+}
+
+function summarizeBreakdown(dimension: BreakdownDimension, current: BreakdownItem[], previous: BreakdownItem[]): BreakdownEvidence[] {
+  return current.slice(0, currentBreakdownLimit).flatMap((item, index) => {
+    if (!item.value.trim() || item.count === 0) return [];
+    const label = safeBreakdownLabel(dimension, item.value);
+    const baseline = previous.find(candidate => candidate.value === item.value && candidate.count > 0);
+    const row: BreakdownEvidence = { rank: index + 1, current: breakdownMetrics(item, dimension) };
+    if (label) row.label = label;
+    if (baseline) {
+      row.previous = breakdownMetrics(baseline, dimension);
+      row.sessionShareChangePercentagePoints = Number((item.percentage - baseline.percentage).toFixed(2));
+    }
+    return [row];
+  });
 }
 
 export async function loadAnalyticsEvidence(
@@ -104,29 +150,40 @@ export async function loadAnalyticsEvidence(
   signal.addEventListener('abort', cancel);
   const timeout = setTimeout(cancel, evidenceTimeout);
   const snapshot = { requestedAt };
+  const stopped = new Promise<undefined>(resolve => {
+    controller.signal.addEventListener('abort', () => resolve(undefined), { once: true });
+  });
+  function optional<T>(request: Promise<T>) {
+    return Promise.race([request.catch(() => undefined), stopped]);
+  }
   try {
-    const [traffic, current, previous, priorElapsedTraffic] = await Promise.allSettled([
-      getTraffic(context, controller.signal, snapshot),
-      getBreakdown({ context, dimension: 'referrer', limit: 1 }, controller.signal, snapshot),
-      compare
-        ? getBreakdown({ context, dimension: 'referrer', limit: 20 }, controller.signal, { ...snapshot, period: 'previous' })
-        : Promise.resolve(undefined),
+    const [traffic, priorElapsedTraffic, groups] = await Promise.all([
+      optional(getTraffic(context, controller.signal, snapshot)),
       context.dateRange.preset === 'today'
-        ? getTraffic(context, controller.signal, { ...snapshot, period: 'previous-elapsed-today' })
-        : Promise.resolve(undefined),
+        ? optional(getTraffic(context, controller.signal, { ...snapshot, period: 'previous-elapsed-today' }))
+        : undefined,
+      Promise.all(breakdownDimensions.map(async ([name, dimension]) => {
+        const [current, previous] = await Promise.all([
+          optional(getBreakdown({ context, dimension, limit: currentBreakdownLimit }, controller.signal, snapshot)),
+          compare && (dimension === 'referrer' || dimension === 'pathname')
+            ? optional(getBreakdown({ context, dimension, limit: previousBreakdownLimit }, controller.signal, { ...snapshot, period: 'previous' }))
+            : undefined,
+        ]);
+        return [name, summarizeBreakdown(dimension, current?.items ?? [], previous?.items.slice(0, previousBreakdownLimit) ?? [])] as const;
+      })),
     ]);
     if (signal.aborted) return;
-    const currentPageviews = traffic.status === 'fulfilled' ? totalPageviews(traffic.value) : undefined;
-    const previousPageviews = priorElapsedTraffic.status === 'fulfilled' && priorElapsedTraffic.value
-      ? totalPageviews(priorElapsedTraffic.value) : undefined;
+    const currentPageviews = traffic ? totalPageviews(traffic) : undefined;
+    const previousPageviews = priorElapsedTraffic ? totalPageviews(priorElapsedTraffic) : undefined;
     const sameElapsedYesterday = currentPageviews !== undefined && previousPageviews !== undefined
       ? compareElapsedPageviews(currentPageviews, previousPageviews) : undefined;
-    const peakPageviews = traffic.status === 'fulfilled' && currentPageviews !== undefined
-      ? summarizeTraffic(traffic.value, analyticsBucket(context.dateRange), context.timeZone, currentPageviews) : undefined;
-    const leadingReferrer = current.status === 'fulfilled'
-      ? summarizeReferrer(current.value.items[0], previous.status === 'fulfilled' ? previous.value?.items : undefined) : undefined;
-    if (peakPageviews || leadingReferrer || sameElapsedYesterday) return {
-      ...(peakPageviews && { peakPageviews }), ...(leadingReferrer && { leadingReferrer }), ...(sameElapsedYesterday && { sameElapsedYesterday }),
+    const peakPageviews = traffic && currentPageviews !== undefined
+      ? summarizeTraffic(traffic, analyticsBucket(context.dateRange), context.timeZone, currentPageviews) : undefined;
+    const availableGroups = groups.filter(([, rows]) => rows.length);
+    if (peakPageviews || availableGroups.length || sameElapsedYesterday) return {
+      ...(peakPageviews && { peakPageviews }),
+      ...(availableGroups.length && { breakdowns: Object.fromEntries(availableGroups) }),
+      ...(sameElapsedYesterday && { sameElapsedYesterday }),
     };
   } finally {
     clearTimeout(timeout);

@@ -7,6 +7,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-nativ
 import { listOllamaModels, OllamaError } from '@/api/ollama/client';
 import { listOpenRouterModels, OpenRouterError } from '@/api/openrouter/client';
 import { Surface } from '@/components/analytics-ui';
+import { confirmRemoval } from '@/components/confirm-removal';
 import { Screen } from '@/components/screen';
 import { SettingsTable } from '@/components/settings-table';
 import { createThemedStyles } from '@/constants/themed-styles';
@@ -76,7 +77,8 @@ export function AiProvidersScreen() {
   const status = useProviderStatus();
   const active = status.state === 'ready' ? status.activeProvider : null;
 
-  return <Screen tabScreen navigationHeader title={text('AI Provider', 'AI 服务提供商')} description={null}>
+  // iOS can scroll this list in response to keyboard events from a provider form above it.
+  return <Screen tabScreen navigationHeader title={text('AI Provider', 'AI 服务提供商')} description={null} automaticallyAdjustKeyboardInsets={false}>
     <SettingsTable rows={providerLinks.map(({ provider, leading, href }) => ({
       label: providerNames[provider], leading, href, testID: `ai-provider-${provider}`,
       value: active === provider ? text('Active', '使用中') : undefined, selected: active === provider,
@@ -232,11 +234,21 @@ function ProviderSettings({ provider, active }: { provider: AiReportProvider; ac
     if (action === 'activate' && (!saved || active !== false)) return;
 
     writeInProgress.current = true;
-    setWriting(true);
-    setNotice(null);
-    setError(null);
-    if (action !== 'save') invalidateTest();
     try {
+      if (action === 'remove') {
+        const confirmed = await confirmRemoval({
+          title: text(`Remove ${name} settings?`, `移除 ${name} 设置？`),
+          message: text(`To generate reports with ${name}, you'll need to set it up again.`, `若要继续用 ${name} 生成报告，需要重新配置。`),
+          cancelLabel: text('Cancel', '取消'),
+          removeLabel: text('Remove', '移除'),
+        });
+        if (!confirmed || !mounted.current) return;
+      }
+
+      setWriting(true);
+      setNotice(null);
+      setError(null);
+      if (action !== 'save') invalidateTest();
       if (action === 'save') {
         const config: AiReportConfig = openRouter ? { provider: 'openrouter', ...normalizeOpenRouterConfig(draft) } :
           { provider: 'ollama', ...normalizeOllamaConfig(draft) };
@@ -298,8 +310,8 @@ function ProviderSettings({ provider, active }: { provider: AiReportProvider; ac
 
   return <>
     {openRouter ? <Text style={styles.note}>{text(
-      'Reports send Dashboard metrics to OpenRouter and its model provider. Free models have usage limits. Paid models may incur charges.',
-      '生成报告时会将仪表盘指标发送给 OpenRouter 及其模型提供商。免费模型有用量限制，付费模型可能产生费用。',
+      'Reports send aggregate analytics to OpenRouter and its model provider. Free models have usage limits. Paid models may incur charges.',
+      '生成报告时会将汇总分析数据发送给 OpenRouter 及其模型提供商。免费模型有用量限制，付费模型可能产生费用。',
     )}</Text> : null}
     {saved ? <Text selectable style={styles.saved}>{text(`Saved model: ${saved.model}`, `已保存的模型：${saved.model}`)}</Text> : null}
     {!openRouter ? <View style={styles.field}>

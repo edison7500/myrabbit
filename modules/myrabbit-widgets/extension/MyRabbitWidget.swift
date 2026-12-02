@@ -33,8 +33,16 @@ struct DashboardProvider: TimelineProvider {
   }
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<DashboardEntry>) -> Void) {
-    let now = Date()
     let cache = WidgetSnapshotStore.loadCache()
+    if cache.hasPendingRefresh {
+      WidgetRefreshActivity().start()
+    }
+    // WidgetKit can finish the button interaction using the cached entry.
+    completion(timeline(from: cache))
+  }
+
+  private func timeline(from cache: WidgetCache) -> Timeline<DashboardEntry> {
+    let now = Date()
     let snapshot = cache.snapshot
     let enabled = canRefresh(cache.refreshID)
     let current = DashboardEntry(date: now, snapshot: snapshot, hasContext: cache.hasContext, favicon: cache.favicon,
@@ -50,8 +58,7 @@ struct DashboardProvider: TimelineProvider {
       }
     }
 
-    // Scheduled timelines reread the cache. An explicit button tap fetches live metrics.
-    completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
+    return Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60)))
   }
 
   private func canRefresh(_ id: UUID?) -> Bool {
@@ -162,12 +169,17 @@ struct DashboardWidgetView: View {
     formatter.timeStyle = .short
     let timestamp = formatter.string(from: snapshot.updatedDate)
     let period = reportingPeriod(snapshot, on: entryDate)
+    let updated = Text("Updated \(timestamp)")
+      .lineLimit(1)
+      .minimumScaleFactor(0.7)
+      .accessibilityLabel("Last successful update \(timestamp)")
 
     return HStack(spacing: 4) {
-      Text("Updated \(timestamp)")
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .accessibilityLabel("Last successful update \(timestamp)")
+      if #available(iOS 17.0, *) {
+        updated.invalidatableContent()
+      } else {
+        updated
+      }
       Spacer(minLength: 0)
       Text(period.display)
         .lineLimit(1)

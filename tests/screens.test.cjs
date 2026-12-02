@@ -31,6 +31,7 @@ const baseMocks = { 'react-native': native, 'react-native-safe-area-context': { 
   'expo-status-bar': { StatusBar: 'StatusBar' },
   'expo-image': { Image: 'Image' },
   'expo/fetch': { fetch: (...args) => global.fetch(...args) },
+  '@/components/settings-table': { SettingsTable: 'SettingsTable' },
   '@/storage/ai-report': { loadAiReportConfig: async () => null },
   './report-markdown': { ReportMarkdown: ({ text }) => React.createElement('Text', null, text) },
   'expo-router/react-navigation': { useHeaderHeight: () => 0 },
@@ -55,7 +56,7 @@ const baseMocks = { 'react-native': native, 'react-native-safe-area-context': { 
     getExploreRanking: async () => ({ items: [], totalCount: 0, nextPage: null }),
     getWeeklyTrend: async () => [],
   },
-  'react-native-svg': { __esModule: true, default: 'Svg', Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', Line: 'Line', Path: 'Path', Stop: 'Stop' },
+  'react-native-svg': { __esModule: true, default: 'Svg', Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', Line: 'Line', Path: 'Path', Stop: 'Stop', SvgXml: 'SvgXml' },
   'expo-router': { Link, useRouter: () => ({ push: () => {}, back: () => {} }), useNavigation: () => headerNavigation, useFocusEffect: callback => React.useEffect(callback, [callback]) },
   '@expo/ui': { Host: 'Host', Picker, RNHostView: 'RNHostView', BottomSheet: ({ isPresented, children }) => isPresented ? React.createElement('BottomSheet', null, children) : null, Row: 'Row', Spacer: 'Spacer', Text: 'NativeText' } };
 function text(node) { return Array.isArray(node) ? node.map(text).join('') : typeof node === 'string' || typeof node === 'number' ? String(node) : node?.children?.map(text).join('') ?? ''; }
@@ -124,6 +125,8 @@ test('Dashboard generates an Ollama report on demand and cancels it when metrics
   const load = createLoader({ ...baseMocks,
     '@/storage/ai-report': { loadAiReportConfig: async () => config },
     '@/storage/ai-report-history': createReportHistory(),
+    '@/api/rybbit/client': { ...baseMocks['@/api/rybbit/client'], getOverview: async () => ({ users: 42, sessions: 58 }),
+      getPreviousOverview: async () => ({ users: 40 }) },
     '@/stores/session': dashboardSession({ id: 'private-site', name: 'Private name', domain: 'private.example.test' }),
   });
   const { Dashboard } = load('src/features/overview/overview-screen.tsx');
@@ -142,9 +145,9 @@ test('Dashboard generates an Ollama report on demand and cancels it when metrics
   assert.equal(requests[0].headers.Authorization, 'Bearer saved-ollama-key');
   assert.doesNotMatch(requests[0].body, /private-site|private\.example\.test|Private name|saved-ollama-key/);
   const prompt = JSON.parse(JSON.parse(requests[0].body).messages[1].content);
-  assert.deepEqual(prompt.current, { users: 24, sessions: 30 });
-  assert.equal(prompt.currentPeriodInProgress, true);
-  assert.equal(prompt.comparison.metrics, undefined);
+  assert.deepEqual(prompt.current, { users: 42, sessions: 58 });
+  assert.equal(prompt.currentPeriodInProgress, false);
+  assert.deepEqual(prompt.comparison.metrics, { users: 40 });
   assert.match(text(tree.toJSON()), /Generating with Ollama/);
 
   const result = content => new Response(JSON.stringify({ done: true, message: { role: 'assistant', content } }));
@@ -180,6 +183,7 @@ test('switching AI report providers aborts the previous request and sends the ne
   const load = createLoader({ ...baseMocks,
     '@/storage/ai-report': { loadAiReportConfig: async () => config },
     '@/storage/ai-report-history': createReportHistory(),
+    '@/api/rybbit/client': { ...baseMocks['@/api/rybbit/client'], getOverview: async () => ({ users: 26 }) },
     '@/stores/session': dashboardSession({ id: 'private-site', name: 'Private name', domain: 'private.example.test' }),
   });
   const { notifyAiReportConfigChanged } = load('src/storage/ai-report-config-changes.ts');
@@ -412,6 +416,7 @@ test('metric route passes the chart anchor and leaves app orientation unchanged'
 test('native navigation permits device rotation only on the metric detail route', async () => {
   const Stack = Object.assign(({ children, ...props }) => React.createElement('Stack', props, children), { Screen: 'StackScreen' });
   const load = createLoader({ ...baseMocks,
+    'react-native': { ...native, Platform: { Version: 27 } },
     'expo-router/stack': { Stack },
     'expo-splash-screen': { preventAutoHideAsync: async () => {}, hide: () => {} },
     'react-native-gesture-handler': { GestureHandlerRootView: 'GestureHandlerRootView' },
@@ -445,7 +450,7 @@ test('native navigation permits device rotation only on the metric detail route'
   await act(async () => tree.unmount());
 });
 
-test('metric details follow rotation, preserve data, retain failure navigation and reset the header on blur', async () => {
+test('metric details follow rotation and unfolding, preserve data, and retain failure navigation', async () => {
   let dimensions = { width: 390, height: 844 };
   let options = {}; let focused = true; let requests = 0; let backs = 0;
   const navigation = { setOptions: next => { options = { ...options, ...next }; } };
@@ -479,6 +484,19 @@ test('metric details follow rotation, preserve data, retain failure navigation a
   assert.equal(requests, 1, 'rotation must not repeat the analytics request');
   await act(async () => tree.root.findByProps({ accessibilityLabel: 'Expand Unique Users chart' }).props.onPress());
   assert.equal(tree.root.findAllByType('Modal').length, 1);
+  dimensions = { width: 466, height: 678 };
+  await act(async () => tree.update(render()));
+  assert.equal(tree.root.findAllByType('Modal').length, 1, 'the cover display keeps the expanded chart open');
+  dimensions = { width: 951, height: 669 };
+  await act(async () => tree.update(render()));
+  assert.equal(options.headerShown, true, 'the unfolded display leaves the list header visible');
+  assert.equal(tree.root.findAllByType('Modal').length, 1, 'unfolding keeps a manually expanded chart open');
+  await act(async () => tree.root.findByType('Modal').findByProps({ accessibilityLabel: 'Close expanded chart' }).props.onPress());
+  assert.equal(backs, 1, 'closing the modal on the unfolded display stays on the list');
+  assert.ok(tree.root.findByProps({ accessibilityLabel: 'Expand Unique Users chart' }));
+  assert.equal(tree.root.findAllByProps({ accessibilityLabel: 'Close expanded chart' }).length, 0);
+  assert.equal(requests, 1, 'unfolding must not repeat the analytics request');
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Expand Unique Users chart' }).props.onPress());
   dimensions = { width: 844, height: 390 };
   await act(async () => tree.update(render()));
   assert.equal(options.headerShown, false);
@@ -1033,7 +1051,7 @@ test('tab screens do not double-apply navigator safe areas or automatic scroll i
   await act(async () => tree.unmount());
 });
 
-test('Settings uses its own stack header while other tabs preserve their platform header', async () => {
+test('Settings and Dashboard use their own stack headers', async () => {
   let segments = ['(tabs)', 'overview'];
   const Tabs = Object.assign(({ children }) => React.createElement('Tabs', null, children), { Screen: 'TabScreen' });
   const Stack = Object.assign(() => null, { Screen: 'StackScreen' });
@@ -1051,12 +1069,15 @@ test('Settings uses its own stack header while other tabs preserve their platfor
       segments = path;
       await act(async () => { tree.update(React.createElement(Layout)); });
       assert.deepEqual(tree.root.findByType('StackScreen').props.options,
-        { title, headerShown: process.env.EXPO_OS !== 'ios' && route !== 'settings' });
+        { title, headerShown: process.env.EXPO_OS !== 'ios' && route !== 'settings' && route !== 'overview' });
     }
   }
   segments = ['(tabs)', 'settings', 'ai-provider', 'openrouter'];
   await act(async () => { tree.update(React.createElement(Layout)); });
   assert.deepEqual(tree.root.findByType('StackScreen').props.options, { title: 'Settings', headerShown: false });
+  segments = ['(tabs)', 'overview', 'reports', '[reportId]'];
+  await act(async () => { tree.update(React.createElement(Layout)); });
+  assert.deepEqual(tree.root.findByType('StackScreen').props.options, { title: 'Dashboard', headerShown: false });
   await act(async () => tree.unmount());
 });
 

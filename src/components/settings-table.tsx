@@ -23,7 +23,7 @@ export function SettingsTable({ rows }: SettingsTableProps) {
           const action = row.disabled ? undefined : href ? () => router.navigate(href) : row.onPress;
           const selection = !href && selected !== undefined && action ? selectable(selected, action, 'radioButton') : null;
           const disabledChoice = !href && row.disabled && selected !== undefined;
-          const Indicator = href ? ChevronRight : selected ? Check : null;
+          const Indicator = href ? ChevronRight : selected !== undefined ? Check : null;
           return (
             <Fragment key={row.testID ?? row.label}>
               {index > 0 ? <HorizontalDivider color={colors.border} thickness={StyleSheet.hairlineWidth}
@@ -35,7 +35,8 @@ export function SettingsTable({ rows }: SettingsTableProps) {
                 leading={Leading ? <RNHostView matchContents><View collapsable={false} pointerEvents="none" importantForAccessibility="no-hide-descendants">
                   <Leading size={20} color={row.disabled ? colors.muted : colors.accent} accessible={false} />
                 </View></RNHostView> : null}
-                trailing={Indicator ? <RNHostView matchContents><View collapsable={false} pointerEvents="none" importantForAccessibility="no-hide-descendants">
+                trailing={Indicator ? <RNHostView matchContents><View collapsable={false} pointerEvents="none" importantForAccessibility="no-hide-descendants"
+                  style={!href && !selected ? styles.hiddenIndicator : undefined}>
                   <Indicator size={href ? 16 : 20} color={href || row.disabled ? colors.muted : colors.accent} accessible={false} />
                 </View></RNHostView> : null}>
                 {disabledChoice ? <RNHostView matchContents>
@@ -53,5 +54,6 @@ export function SettingsTable({ rows }: SettingsTableProps) {
 
 const styles = StyleSheet.create({
   host: { alignSelf: 'stretch' },
+  hiddenIndicator: { opacity: 0 },
   disabledChoice: { fontSize: 16 },
 });

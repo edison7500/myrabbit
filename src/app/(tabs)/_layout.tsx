@@ -15,7 +15,7 @@ export default function MainLayout() {
     settings: text('Settings', '设置'),
   };
   const title = segments.reduce((current, segment) => titles[segment] ?? current, titles.overview);
-  const headerShown = process.env.EXPO_OS !== 'ios' && !segments.some(segment => segment === 'settings');
+  const headerShown = process.env.EXPO_OS !== 'ios' && !segments.some(segment => segment === 'overview' || segment === 'settings');
   const { ready, serverUrl, site } = useSession();
   if (!ready) return <ActivityIndicator accessibilityLabel={text('Loading connection', '正在加载连接')} />;
   if (!serverUrl) return <Redirect href="/connect" />;

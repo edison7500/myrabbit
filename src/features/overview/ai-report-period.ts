@@ -1,8 +1,24 @@
 import { localizedDatePresetLabel } from '@/components/analytics-date-labels';
 import { analyticsDayStart, buildAnalyticsQuery, shiftDate, type AnalyticsDateRange } from '@/api/rybbit/date-range';
 import type { AiReportEntry } from '@/storage/ai-report-history-types';
+import type { Language } from '@/stores/language';
 
 const minute = 60_000;
+
+export function defaultAiReportRange(timeZone: string, now: Date): Extract<AnalyticsDateRange, { preset: 'custom' }> {
+  const endDate = buildAnalyticsQuery({ preset: 'yesterday' }, timeZone, now).get('end_date')!;
+  return { preset: 'custom', startDate: shiftDate(endDate, -6), endDate };
+}
+
+export function aiReportLocale(language: Language) {
+  const deviceLocale = Intl.DateTimeFormat().resolvedOptions().locale;
+  // Preserve the existing cached report scope for English device locales.
+  return language === 'en' && deviceLocale.startsWith('en-') ? deviceLocale : language;
+}
+
+export function formatAiReportGeneratedAt(timestamp: number, locale: string) {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
+}
 
 export function resolveAiReportPeriod(range: AnalyticsDateRange, timeZone: string, snapshotAt: number) {
   const query = buildAnalyticsQuery(range, timeZone, new Date(snapshotAt));
@@ -25,5 +41,6 @@ export function formatAiReportPeriod({ periodStartMs, periodEndMs, rangePreset, 
   const formatter = new Intl.DateTimeFormat(locale, { timeZone, dateStyle: 'medium', ...(rolling ? { timeStyle: 'short' } : {}) });
   const start = formatter.format(periodStartMs);
   const end = formatter.format(rolling ? periodEndMs : periodEndMs - 1);
-  return `${label} · ${start === end ? start : `${start} – ${end}`}`;
+  const dates = start === end ? start : `${start} – ${end}`;
+  return rangePreset === 'custom' ? dates : `${label} · ${dates}`;
 }

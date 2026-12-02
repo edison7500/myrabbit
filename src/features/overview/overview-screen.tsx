@@ -129,8 +129,6 @@ export function Dashboard({ loadOverview = getOverview, loadPreviousOverview = g
   }
 
   const rangeName = localizedDateRangeLabel(range, language);
-  const reportMetricsReady = !loading && !refreshing && !error && currentResult &&
-    currentResult.requestedAt === previousResult?.requestedAt && hasOverviewData(currentResult.overview);
   return <Screen tabScreen navigationHeader title={text('Dashboard', '概览')} description={
     <AnalyticsControls siteLabel={siteHeading(site, text('Your site analytics.', '站点分析'))} range={range} timeZone={timeZone} filters={analyticsContext?.filters} onFiltersChange={selectFilters} disabled={loading || refreshing} onRangeChange={changeRange} />
   } refreshing={refreshing} onRefresh={refresh}>
@@ -155,9 +153,6 @@ export function Dashboard({ loadOverview = getOverview, loadPreviousOverview = g
         onPress={() => router.push(`/metrics/${metric}`)} />;
     })}</View> : null}
     {analyticsContext ? <AiReportCard key={reportRevision} connectionId={connectionId} context={analyticsContext}
-      input={reportMetricsReady ? { overview: currentResult.overview, previousOverview, requestedAt: currentResult.requestedAt,
-        dateRange: range, timeZone, filtered: analyticsContext.filters.length > 0 } : null}
-      waiting={loading || refreshing || (!!currentResult && previousResult?.requestedAt !== currentResult.requestedAt && !error)}
       onOpenSettings={() => router.navigate('/(tabs)/settings')} /> : null}
   </Screen>;
 }

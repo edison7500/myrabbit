@@ -10,10 +10,14 @@ function modifier(name) {
   return (...args) => ({ name, args });
 }
 
-function mount(t, variant, rows, fontScale = 1) {
+function mount(t, variant, rows, fontScale = 1, stackValues = false) {
   const navigations = [];
+  const ListItem = ({ children, trailing, ...props }) =>
+    React.createElement('ListItem', { ...props, trailing }, children, trailing);
+  const Pressable = ({ children, ...props }) =>
+    React.createElement('Pressable', props, typeof children === 'function' ? children({ pressed: false }) : children);
   const load = createLoader({
-    '@expo/ui': { Column: 'Column', Host: 'Host', ListItem: 'ListItem', RNHostView: 'RNHostView', Text: 'NativeText' },
+    '@expo/ui': { Column: 'Column', Host: 'Host', ListItem, RNHostView: 'RNHostView', Text: 'NativeText' },
     '@expo/ui/jetpack-compose': { HorizontalDivider: 'HorizontalDivider' },
     '@expo/ui/jetpack-compose/modifiers': {
       fillMaxWidth: modifier('fillMaxWidth'), padding: modifier('padding'), selectable: modifier('selectable'), testID: modifier('testID'),
@@ -31,7 +35,7 @@ function mount(t, variant, rows, fontScale = 1) {
     'expo-router': { Link: 'Link', useRouter: () => ({ navigate: href => navigations.push(href) }) },
     'lucide-react-native': { Check: 'Check', ChevronRight: 'ChevronRight' },
     'react-native': {
-      Pressable: 'Pressable', Text: 'Text', View: 'View',
+      Pressable, Text: 'Text', View: 'View',
       StyleSheet: { create: styles => styles, hairlineWidth: 1 },
       useWindowDimensions: () => ({ width: 390, fontScale }),
     },
@@ -39,9 +43,13 @@ function mount(t, variant, rows, fontScale = 1) {
   });
   const { SettingsTable } = load(`src/components/settings-table${variant}.tsx`);
   let tree;
-  act(() => { tree = create(React.createElement(SettingsTable, { rows })); });
+  act(() => { tree = create(React.createElement(SettingsTable, { rows, stackValues })); });
   t.after(() => act(() => tree.unmount()));
-  return { root: tree.root, navigations };
+  return {
+    root: tree.root,
+    navigations,
+    update(nextRows) { act(() => tree.update(React.createElement(SettingsTable, { rows: nextRows, stackValues }))); },
+  };
 }
 
 test('iOS native rows navigate, express selection and retain an accessible long value', t => {
@@ -85,6 +93,36 @@ test('Android rows host Lucide in React Native and handle native radio selection
   assert.equal(choice.props.trailing.props.children.props.children.type, 'Check');
 });
 
+for (const [platform, variant] of [['iOS', '.ios'], ['Android', '']]) {
+  test(`${platform} language rows keep their check hosts mounted when selection changes`, t => {
+    const rows = (language, disabled = false) => [
+      { label: 'English', testID: 'language-option-en', selected: language === 'en', disabled, onPress() {} },
+      { label: '简体中文', testID: 'language-option-zh-Hans', selected: language === 'zh-Hans', disabled, onPress() {} },
+    ];
+    const { root, update } = mount(t, variant, rows('en'));
+    const checkHosts = () => root.findAllByType('RNHostView').filter(host => host.findAllByType('Check').length > 0);
+    const [english, chinese] = checkHosts();
+    const opacities = () => checkHosts().map(host => {
+      const { style } = host.findByType('View').props;
+      return Object.assign({}, ...[style].flat()).opacity ?? 1;
+    });
+    assert.deepEqual(opacities(), [1, 0]);
+
+    update(rows('en', true));
+    assert.deepEqual(opacities(), [1, 0]);
+
+    update(rows('zh-Hans'));
+    assert.deepEqual(opacities(), [0, 1]);
+    assert.equal(checkHosts()[0], english);
+    assert.equal(checkHosts()[1], chinese);
+
+    update(rows('en'));
+    assert.deepEqual(opacities(), [1, 0]);
+    assert.equal(checkHosts()[0], english);
+    assert.equal(checkHosts()[1], chinese);
+  });
+}
+
 test('web links wrap the entire row and theme buttons expose pressed state', t => {
   let selected = 0;
   const { root } = mount(t, '.web', [
@@ -107,3 +145,20 @@ test('web links wrap the entire row and theme buttons expose pressed state', t =
   automatic.props.onPress();
   assert.equal(selected, 1);
 });
+
+for (const [platform, variant, rowType, textType, columnType] of [
+  ['iOS', '.ios', 'Button', 'NativeText', 'VStack'],
+  ['web', '.web', 'Pressable', 'Text', 'View'],
+]) {
+  test(`${platform} can display a link value beneath its title at normal text size`, t => {
+    const label = '25 Nov 2026 – 1 Dec 2026';
+    const value = '2 Dec 2026 at 9:21 PM · local-model';
+    const { root } = mount(t, variant, [{ label, value, href: '/overview/reports/1' }], 1, true);
+    const row = root.findByType(rowType);
+    const [title, subtitle] = row.findAllByType(textType);
+    assert.deepEqual([title.props.children, subtitle.props.children], [label, value]);
+    assert.equal(title.parent, subtitle.parent);
+    assert.equal(title.parent.type, columnType);
+    assert.equal(row.findAllByType('ChevronRight').length, 1);
+  });
+}

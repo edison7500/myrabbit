@@ -1,24 +1,52 @@
 import AppIntents
 import CoreFoundation
 import Foundation
+import WidgetKit
 
 @available(iOS 17.0, *)
 struct RefreshDashboardIntent: AppIntent {
   static let title: LocalizedStringResource = "Refresh dashboard"
   static let openAppWhenRun = false
 
-  func perform() async throws -> some IntentResult {
-    let startedAt = Date()
-    let cache = WidgetSnapshotStore.loadCache()
-    guard let snapshot = cache.snapshot, let id = cache.refreshID,
-          let credential = WidgetRefreshCredential.load(matching: id) else {
-      throw WidgetRefreshError.notReady
-    }
-    let refreshed = try await WidgetAnalytics.refresh(snapshot, using: credential, now: startedAt)
-    try Task.checkCancellation()
-    try WidgetSnapshotStore.writeRefresh(refreshed, id: id, startedAt: startedAt)
-    // WidgetKit reloads the timeline after perform() completes.
+  func perform() async -> some IntentResult {
+    // WidgetKit reloads the timeline when the intent returns.
+    try? await WidgetSnapshotStore.requestRefresh()
     return .result()
+  }
+}
+
+final class WidgetRefreshActivity: @unchecked Sendable {
+  private let lock = NSLock()
+  private let finished = DispatchSemaphore(value: 0)
+  private var hasExpired = false
+  private var task: Task<Void, Never>?
+
+  func start() {
+    ProcessInfo.processInfo.performExpiringActivity(withReason: "Refresh dashboard widget") { [self] expired in
+      if expired {
+        lock.withLock {
+          hasExpired = true
+          task?.cancel()
+        }
+        finished.signal()
+        return
+      }
+
+      let started = lock.withLock {
+        guard !hasExpired else { return false }
+        task = Task { [finished] in
+          defer { finished.signal() }
+          if await WidgetAnalytics.refreshIfRequested() {
+            WidgetCenter.shared.reloadTimelines(ofKind: WidgetConstants.kind)
+          }
+        }
+        return true
+      }
+      if started {
+        // The assertion lasts through this callback, which runs on a private concurrent queue.
+        finished.wait()
+      }
+    }
   }
 }
 
@@ -36,6 +64,20 @@ enum WidgetRefreshError: LocalizedError {
 }
 
 enum WidgetAnalytics {
+  static func refreshIfRequested() async -> Bool {
+    guard !Task.isCancelled,
+          let request = try? WidgetSnapshotStore.claimRefreshRequest() else { return false }
+    let refreshed: WidgetSnapshot?
+    if let credential = WidgetRefreshCredential.load(matching: request.id) {
+      refreshed = try? await refresh(request.snapshot, using: credential, now: Date())
+    } else {
+      refreshed = nil
+    }
+    return (try? WidgetSnapshotStore.finishRefresh(
+      Task.isCancelled ? nil : refreshed, id: request.id, requestedAt: request.date
+    )) ?? false
+  }
+
   static func refresh(_ snapshot: WidgetSnapshot, using credential: WidgetRefreshCredential, now: Date) async throws -> WidgetSnapshot {
     let reportDate = WidgetSnapshot.reportingDate(now, timeZone: snapshot.timeZone)
     guard let windows = snapshot.reportingRange.windows(anchoredTo: reportDate) else {

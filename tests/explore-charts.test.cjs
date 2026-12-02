@@ -76,6 +76,7 @@ const Picker = Object.assign(({ children, ...props }) => React.createElement('Pi
 const routes = [];
 const mocks = {
   'react-native': native,
+  'react-native-svg': { SvgXml: 'SvgXml' },
   'expo-router': { useRouter: () => ({ push: route => routes.push(route) }), Redirect: 'Redirect' },
   'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
   '@/components/analytics-controls': { AnalyticsControls: props => React.createElement('AnalyticsControls', props) },
@@ -173,7 +174,7 @@ test('Technology previews and detail lists share item icons for each category', 
   const Detail = load('src/features/explore/chart-detail-screen.tsx').default;
   const choices = [
     ['Browsers', 'browser', 'IE11', 'Orbit'], ['Devices', 'device_type', 'mobile', 'Smartphone'],
-    ['Operating Systems', 'operating_system', 'Windows 11', 'Grid2X2'], ['Screen Dimensions', 'dimensions', '1920x1080', 'ScanLine'],
+    ['Operating Systems', 'operating_system', 'Windows 11', 'SvgXml'], ['Screen Dimensions', 'dimensions', '1920x1080', 'ScanLine'],
   ];
   const loadRanking = async (query, kind) => {
     const choice = choices.find(([, value]) => value === kind);
@@ -190,7 +191,8 @@ test('Technology previews and detail lists share item icons for each category', 
     });
     for (const tree of [preview, detail]) {
       const row = tree.root.findByProps({ accessibilityLabel: `${value}, 12 sessions` });
-      assert.equal(row.findByType(icon).props.accessible, false);
+      const { props } = row.findByType(icon);
+      assert.equal(icon === 'SvgXml' ? props.override.accessible : props.accessible, false);
       assert.equal(row.props.accessible, true);
     }
   }

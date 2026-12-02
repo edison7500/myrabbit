@@ -21,21 +21,22 @@ const rowLayout = [
   contentShape(shapes.rectangle()),
 ];
 
-function RowIcon({ icon: Icon, size, color }: { icon: LucideIcon; size: number; color: string }) {
+function RowIcon({ icon: Icon, size, color, hidden }: { icon: LucideIcon; size: number; color: string; hidden?: boolean }) {
   return <HStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
     <RNHostView matchContents>
-      <View collapsable={false} pointerEvents="none" accessibilityElementsHidden style={{ width: size, height: size }}>
+      <View collapsable={false} pointerEvents="none" accessibilityElementsHidden
+        style={{ width: size, height: size, ...(hidden ? { opacity: 0 } : {}) }}>
         <Icon size={size} color={color} accessible={false} />
       </View>
     </RNHostView>
   </HStack>;
 }
 
-export function SettingsTable({ rows }: SettingsTableProps) {
+export function SettingsTable({ rows, stackValues = false }: SettingsTableProps) {
   const { colors, scheme } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const router = useRouter();
-  const stackValue = fontScale > 1.3;
+  const stackValue = stackValues || fontScale > 1.3;
   const valueWidth = Math.min(200, Math.max(72, (width - 2 * layout.screenPadding) * 0.43));
 
   return (
@@ -43,15 +44,16 @@ export function SettingsTable({ rows }: SettingsTableProps) {
       <Host colorScheme={scheme} seedColor={colors.accent} matchContents={{ vertical: true }} ignoreSafeArea="all" style={styles.host}>
         <VStack alignment="leading" spacing={0}>
           {rows.map((row, index) => {
-            const { href, leading: Leading, value } = row;
+            const { href, leading: Leading, selected, value } = row;
             const action = row.disabled ? undefined : href ? () => router.navigate(href) : row.onPress;
-            const Indicator = href ? ChevronRight : row.selected ? Check : null;
+            // Keep the hosted check mounted while selection moves between rows.
+            const Indicator = href ? ChevronRight : selected !== undefined ? Check : null;
             return (
               <Fragment key={row.testID ?? row.label}>
                 {index > 0 ? <Divider modifiers={[padding({ leading: Leading ? 48 : spacing.lg, trailing: spacing.lg })]} /> : null}
                 <Button onPress={action} testID={row.testID}
                   modifiers={[buttonStyle('plain'), accessibilityLabel(row.label), ...(value ? [accessibilityValue(value)] : []),
-                    ...(row.selected && !href ? [accessibilityAddTraits(['isSelected'])] : []), ...(row.disabled ? [disabled()] : [])]}>
+                    ...(selected && !href ? [accessibilityAddTraits(['isSelected'])] : []), ...(row.disabled ? [disabled()] : [])]}>
                   <HStack spacing={spacing.md} modifiers={rowLayout}>
                     {Leading ? <RowIcon icon={Leading} size={20} color={row.disabled ? colors.muted : colors.accent} /> : null}
                     <VStack alignment="leading" spacing={2} modifiers={[layoutPriority(1)]}>
@@ -61,7 +63,8 @@ export function SettingsTable({ rows }: SettingsTableProps) {
                     <Spacer />
                     {!stackValue && value ? <Text modifiers={[font({ textStyle: 'subheadline' }), foregroundStyle(colors.muted),
                       multilineTextAlignment('trailing'), lineLimit(2), frame({ maxWidth: valueWidth, alignment: 'trailing' })]}>{value}</Text> : null}
-                    {Indicator ? <RowIcon icon={Indicator} size={href ? 16 : 20} color={href || row.disabled ? colors.muted : colors.accent} /> : null}
+                    {Indicator ? <RowIcon icon={Indicator} size={href ? 16 : 20} color={href || row.disabled ? colors.muted : colors.accent}
+                      hidden={!href && !selected} /> : null}
                   </HStack>
                 </Button>
               </Fragment>
