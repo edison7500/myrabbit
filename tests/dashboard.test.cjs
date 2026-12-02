@@ -166,6 +166,22 @@ test('getPreviousOverview requests the preceding period with the same site and f
   global.fetch = () => { throw new Error('All-time must not request a previous period'); };
   assert.equal(await client.getPreviousOverview(context({ dateRange: { preset: 'all-time' } }), new AbortController().signal), null);
 });
+test('Dashboard overview and preceding period honor the same supplied time at the analytics midnight', async () => {
+  const config = { mode: 'self-host', baseUrl: 'https://example.test', apiKey: 'credential' };
+  const client = createLoader({ '@/storage/connection': { loadConnection: async () => config } })('src/api/rybbit/client.ts');
+  const dateRanges = [];
+  global.fetch = async (value) => {
+    const query = new URL(value).searchParams;
+    dateRanges.push([query.get('start_date'), query.get('end_date')]);
+    return { ok: true, status: 200, json: async () => ({ data: { users: 12 } }) };
+  };
+  const selected = context({ timeZone: 'Asia/Hong_Kong' });
+  const signal = new AbortController().signal;
+  const now = new Date('2026-03-01T16:00:00Z');
+  await client.getOverview(selected, signal, now);
+  await client.getPreviousOverview(selected, signal, now);
+  assert.deepEqual(dateRanges, [['2026-03-02', '2026-03-02'], ['2026-03-01', '2026-03-01']]);
+});
 test('getTraffic requests the time-series endpoint with the selected range and bucket', async () => {
   const config = { mode: 'self-host', baseUrl: 'https://example.test', apiKey: 'credential' };
   const client = createLoader({ '@/storage/connection': { loadConnection: async () => config } })('src/api/rybbit/client.ts');

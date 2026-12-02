@@ -1,4 +1,4 @@
-import { buildAnalyticsQuery, buildPreviousAnalyticsQuery, type AnalyticsDateRange } from './date-range';
+import { analyticsDayStart, buildAnalyticsQuery, buildPreviousAnalyticsQuery, type AnalyticsDateRange } from './date-range';
 
 export type AnalyticsFilterType =
   | 'equals'
@@ -62,6 +62,8 @@ export type AnalyticsQueryContext = {
   filters: readonly AnalyticsFilter[];
 };
 
+export type AnalyticsSnapshot = { requestedAt: number; period?: 'previous' | 'previous-elapsed-today' };
+
 export function isValidAnalyticsTimeZone(timeZone: string) {
   if (!timeZone.trim()) return false;
   try {
@@ -83,6 +85,38 @@ export function buildPreviousAnalyticsContextQuery(context: AnalyticsQueryContex
   if (!isValidAnalyticsTimeZone(context.timeZone)) throw new Error('Choose a valid analytics timezone.');
   const query = buildPreviousAnalyticsQuery(context.dateRange, context.timeZone, now);
   if (query && context.filters.length) query.set('filters', JSON.stringify(context.filters));
+  return query;
+}
+
+export function buildAnalyticsSnapshotQuery(context: AnalyticsQueryContext, { requestedAt, period }: AnalyticsSnapshot) {
+  const now = new Date(requestedAt);
+  const query = period ? buildPreviousAnalyticsContextQuery(context, now) : buildAnalyticsContextQuery(context, now);
+  if (!query) throw new Error('This analytics range has no previous period.');
+
+  const earliestMinute = query.get('past_minutes_start');
+  const startDate = query.get('start_date');
+  const endDate = query.get('end_date');
+  const today = buildAnalyticsQuery({ preset: 'today' }, context.timeZone, now).get('start_date')!;
+  let start: number;
+  let end = requestedAt;
+  if (period === 'previous-elapsed-today') {
+    if (context.dateRange.preset !== 'today' || !startDate) throw new Error('This analytics range has no elapsed day comparison.');
+    const todayStart = analyticsDayStart(today, context.timeZone);
+    start = analyticsDayStart(startDate, context.timeZone);
+    end = start + (requestedAt - todayStart);
+    if (end > todayStart) throw new Error('The previous day is shorter than this elapsed period.');
+  } else if (earliestMinute !== null) {
+    start = requestedAt - Number(earliestMinute) * 60_000;
+    end = requestedAt - Number(query.get('past_minutes_end')) * 60_000;
+  } else if (startDate && endDate && endDate >= today) {
+    start = analyticsDayStart(startDate, context.timeZone);
+  } else return query;
+
+  if (Math.floor(start / 1000) >= Math.floor(end / 1000)) throw new Error('This analytics period has not started yet.');
+  for (const key of ['start_date', 'end_date', 'past_minutes_start', 'past_minutes_end']) query.delete(key);
+  const wireTime = (instant: number) => new Date(instant).toISOString().slice(0, 19) + 'Z';
+  query.set('start_datetime', wireTime(start));
+  query.set('end_datetime', wireTime(end));
   return query;
 }
 

@@ -8,17 +8,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSites, type Site } from '@/api/rybbit/client';
 import { LoadingSkeleton } from '@/components/loading-skeleton';
 import { layout, spacing, typography } from '@/constants/theme';
+import { localizeError } from '@/localization/errors';
+import { useLanguage } from '@/stores/language';
 import { useSession } from '@/stores/session';
 import { SiteRow } from './site-row';
 
 export default function SiteSelectionScreen() {
+  const { text } = useLanguage();
   const { ready, serverUrl } = useSession();
-  if (!ready) return <ActivityIndicator accessibilityLabel="Loading connection" />;
+  if (!ready) return <ActivityIndicator accessibilityLabel={text('Loading connection', '正在加载连接')} />;
   if (!serverUrl) return <Redirect href="/" />;
   return <ConnectedSiteSelection key={serverUrl} serverUrl={serverUrl} />;
 }
 
 function ConnectedSiteSelection({ serverUrl }: { serverUrl: string }) {
+  const { language, text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const { site, selectSite } = useSession();
@@ -48,8 +52,8 @@ function ConnectedSiteSelection({ serverUrl }: { serverUrl: string }) {
       <FlatList data={loading || error ? [] : sites} keyExtractor={item => item.id} contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.content}
         ListHeaderComponent={<View style={styles.header}>
-          <Text accessibilityRole="header" style={styles.title}>Select a site</Text>
-          <Text style={styles.body}>Choose the site you want to explore.</Text>
+          <Text accessibilityRole="header" style={styles.title}>{text('Select a site', '选择站点')}</Text>
+          <Text style={styles.body}>{text('Choose the site you want to explore.', '选择要查看的站点。')}</Text>
         </View>}
         renderItem={({ item }) => <SiteRow site={item} serverUrl={serverUrl} current={site?.id === item.id}
           disabled={selectingId !== null} selecting={selectingId === item.id}
@@ -68,11 +72,21 @@ function ConnectedSiteSelection({ serverUrl }: { serverUrl: string }) {
             }
           }} />}
         ListEmptyComponent={<View style={styles.empty}>
-          {loading ? <LoadingSkeleton variant="sites" label="Loading your sites…" /> :
-            <><Text selectable accessibilityRole={error ? 'alert' : undefined} style={styles.body}>{error || 'No sites are available. Create a site in Rybbit or check your API key permissions, then refresh.'}</Text>
-              <Pressable accessibilityRole="button" onPress={() => { refreshSites(); }} style={styles.action}><Text style={styles.link}>{error ? 'Try again' : 'Refresh sites'}</Text></Pressable></>}
+          {loading ? <LoadingSkeleton variant="sites" label={text('Loading your sites…', '正在加载站点…')} /> :
+            <><Text selectable accessibilityRole={error ? 'alert' : undefined} style={styles.body}>
+              {error ? localizeError(error, language) : text(
+                'No sites are available. Create a site in Rybbit or check your API key permissions, then refresh.',
+                '没有可用的站点。请在 Rybbit 中创建站点或检查 API 密钥权限，然后刷新。',
+              )}
+            </Text>
+              <Pressable accessibilityRole="button" onPress={() => { refreshSites(); }} style={styles.action}>
+                <Text style={styles.link}>{error ? text('Try again', '重试') : text('Refresh sites', '刷新站点')}</Text>
+              </Pressable></>}
         </View>}
-        ListFooterComponent={<Pressable accessibilityRole="button" disabled={selectingId !== null} onPress={() => router.navigate('/connect')} style={styles.edit}><Settings2 size={18} color={colors.accent} accessible={false} /><Text style={styles.link}>Connection setup</Text></Pressable>} />
+        ListFooterComponent={<Pressable accessibilityRole="button" disabled={selectingId !== null} onPress={() => router.navigate('/connect')} style={styles.edit}>
+          <Settings2 size={18} color={colors.accent} accessible={false} />
+          <Text style={styles.link}>{text('Connection setup', '连接设置')}</Text>
+        </Pressable>} />
     </SafeAreaView>
   );
 }

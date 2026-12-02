@@ -23,17 +23,19 @@ MyRabbit brings your [Rybbit](https://rybbit.com/) website analytics to your pho
 ## Features
 
 - **Dashboard:** unique users, sessions, pageviews, pages per session, bounce rate, and session duration, with previous-period comparisons when available and selectable date ranges. Each card opens Metric Trends and takes you to its chart. All six charts are on the same scrollable page in Dashboard order.
-- **Metric chart orientation:** Metric Trends follows device rotation. In landscape, the chart opened from the Dashboard fills the screen. Rotate upright to return to the chart list. Each chart's fullscreen button opens it in the current orientation with a native fade. Safe areas and scrollable details support smaller screens and larger text.
+- **AI reports** use an Ollama or OpenRouter model to analyze the seven complete days ending yesterday. Generate a report on demand below the metrics. [AI report data (简体中文)](docs/ai-reports/README.md)
+- **Metric chart layout:** In a short landscape window, the chart opened from the Dashboard fills the screen. Taller windows, including the unfolded iPhone Duo display, show the chart list. Each chart's fullscreen button opens it in the current window size with a native fade.
 - **iOS Home Screen widgets:** Small shows unique users; Medium shows users, pageviews, and bounce rate; Large shows all six metrics, the site, and the last successful update. Widgets follow the app’s reporting period up to seven days and show unfiltered totals for the selected site and analytics timezone.
-- **Traffic exploration:** visitor/pageview charts, referrers, content, technology, locations, events, and a weekly trends heatmap, with detailed rankings. Browser, device, operating system, screen size, and referrer rows use matching Lucide icons in both previews and full lists, with light/dark appearance support.
+- **Traffic exploration:** visitor/pageview charts, referrers, content, technology, locations, events, and a weekly trends heatmap, with detailed rankings. Common browsers, operating systems, and referrers show matching [Devicon](https://devicon.dev/) brand artwork in previews and full lists. The artwork is bundled locally under the [Devicon MIT license](assets/icons/devicon/LICENSE), with Lucide icons for unmatched rows.
 - **Click filters:** tap a source or browser row in Explore or its full list to filter analytics on the server. Source and browser filters combine; another value replaces the same dimension, and tapping the selected value removes it. Active chips on Dashboard, Explore, and details let you remove individual filters or clear all. Filters are session-only and reset when switching sites or connections.
 - **Traffic time axis:** Explore and Traffic details show the full Today (00:00–24:00), This Week (Monday–Sunday), or This Month (first–last day) in the analytics timezone. The current bucket is marked as in progress; future time stays blank.
 - **Saved date range:** Dashboard, Explore, and analytics details share the last selected preset or custom dates, restored after restarting the app. Relative presets such as Last 7 Days stay relative to the current date. The preference is kept when switching sites or replacing/removing a connection.
 - **Realtime activity:** the latest 100 sessions from the last 30 minutes, expandable visitor details, and refreshes every 30 seconds while visible and active.
 - **Cloud and self-hosted connections:** test your server URL and API key before saving, then switch between accessible sites. One saved connection is supported at a time.
 - **Website icons:** the site switcher, site list, and Settings show the website favicon when available. MyRabbit checks the configured Rybbit server first, then the site's HTTPS `/favicon.ico`. The globe appears while loading and when no usable icon is available.
-- **Appearance:** Light, Dark, or Auto to follow your device.
-- **iOS navigation:** system-native tabs stay expanded while scrolling. Health-style large navigation titles collapse into compact titles as content scrolls, with native scroll-edge materials and system accessibility support. Tap the active tab to return to the top. Lucide icons are preserved. Android keeps its existing navigation.
+- **Appearance:** Open the Theme row in Settings to choose Light, Dark, or Auto to follow your device.
+- **Language:** Open Settings → Language to switch between English (the default) and Simplified Chinese (简体中文). MyRabbit applies the language immediately and remembers it across app launches and browser refreshes.
+- **iOS navigation:** system-native tabs stay expanded while scrolling. Health-style large navigation titles collapse into compact titles as content scrolls, with native scroll-edge materials and system accessibility support. Back buttons display the system arrow. Tap the active tab to return to the top. Lucide icons are preserved. Android keeps its existing navigation.
 - **Local credential storage:** API keys stay in SecureStore on iOS and Android. Browser previews keep credentials in memory only and require reconnecting after refresh.
 
 ## Screenshots
@@ -51,6 +53,26 @@ Authentic Android screenshots are still pending and will be added to this page a
 3. Tap **Test Connection**, then **Save & Continue** after verification. MyRabbit opens the first accessible site; use the site switcher to choose another.
 
 You need an existing Rybbit site with analytics data. MyRabbit does not create server-side sites or sign in with a username/password. Removing a connection clears only local credentials and site selection; your Rybbit sites and analytics remain on the server. Self-hosted API availability varies by server version; browser previews also require server CORS support.
+
+### AI reports
+
+Open **Settings → AI Provider**, then tap **Ollama** or **OpenRouter** to open its configuration page. Test the connection, choose a model, and save. Saving makes that provider active for reports. If both providers are saved, use **Use Saved Ollama Settings** or **Use Saved OpenRouter Settings** to reactivate either one.
+
+To delete a provider's saved configuration, tap **Remove Ollama Settings** or **Remove OpenRouter Settings**, then confirm.
+
+- **OpenRouter** uses an [OpenRouter API key](https://openrouter.ai/settings/keys). Select `openrouter/free` or another free model when it is available in the model list. Free routes are subject to [OpenRouter rate limits](https://openrouter.ai/docs/api-reference/limits). OpenRouter and its model provider receive the report prompt when you generate a report. See the [OpenRouter privacy policy](https://openrouter.ai/privacy).
+- **Ollama** uses a server address reachable from your device, such as `http://192.168.1.20:11434`, with a chat model installed. Ollama listens on loopback by default. Use its [local network settings](https://docs.ollama.com/faq#how-can-i-expose-ollama-on-my-network) for same-network access. Use a protected HTTPS endpoint with a trusted certificate for Android release builds. Enter a Bearer token if your HTTPS endpoint requires one. On iOS, allow local network access when prompted. In a web preview, the endpoint must allow the preview's origin in `OLLAMA_ORIGINS` or its CORS settings.
+- **Ollama Cloud** uses the native app, `https://ollama.com`, and an Ollama API key. The connection test checks the key before loading models. Cloud generation uses your account's usage credits. If a report shows HTTP 402, check [Ollama usage settings](https://ollama.com/settings).
+
+In **Dashboard**, tap **Generate report** below the metrics. Reports use the seven complete calendar days ending yesterday in the analytics timezone. MyRabbit sends the active provider aggregates and available evidence about peak traffic, referrers, pages, technology, and countries or regions. The report leads with the main finding and gives a follow-up check when the evidence supports one.
+
+New reports follow the app language selected in **Settings → Language**. Traditional Chinese text in a Simplified Chinese report is converted on the device. Existing historical reports keep their saved language.
+
+Tap the model name beside the report button to see its provider and where the aggregate data is sent in a floating tip. Tap outside the tip to close it.
+
+Each site keeps its three most recent successful reports across dates, filters, and models. **Recent reports** appears below the AI Report card as soon as history is available. Tap a row to open the saved report on its own page without using a model. Custom-period report titles show the dates directly. Current and saved reports render Markdown formatting. iOS and Android persist the history in SQLite. Web keeps it for the current preview session. The latest report matching the current analysis period, filters, and model appears with its generation time. **Generate again** fetches fresh metrics for the report period and adds a report when generation succeeds.
+
+For an existing local iOS build, run `npx expo prebuild --platform ios` and rebuild to apply the local network permission description.
 
 ## Tech Stack
 
@@ -95,7 +117,9 @@ npm run export     # Bundle iOS, Android, and static web
 
 Native builds are required to verify the final app icon and launch screen. For environment setup, Expo prebuild, Release builds, Metro, and Xcode troubleshooting, see the [development guide](docs/DEVELOPMENT.md).
 
-After pulling the chart rotation change, apply the iOS supported-orientation configuration with `npx expo prebuild --platform ios`, then rebuild with `npm run ios`. Metro reloads alone cannot update an installed app's orientation capabilities. Native navigation enables rotation only for metric details and restores the portrait policy when leaving; no app-wide sensor subscription is used.
+After changing the iOS supported-orientation configuration, run `npx expo prebuild --platform ios`, then rebuild with `npm run ios`. Native navigation enables rotation for metric details and restores the portrait policy when leaving.
+
+For edge-to-edge iPhone Duo support, build with Xcode 27.1 or later. Select iPhone Duo as the run destination in Xcode and use Device Hub to switch between the outer and inner displays while testing analytics and navigation. [Apple's iPhone Duo development guide](https://developer.apple.com/iphone-duo/prepare/)
 
 The launch screen uses `assets/images/myrabbit-splash.png`, a separate transparent asset with continuous rounded corners inspired by the iOS 27 icon silhouette (a visual approximation, not an exported Apple mask). Its rabbit artwork is preserved from the original logo. The app icon keeps the square `myrabbit-logo.png` source so the OS can apply its own mask. After changing the launch asset, run Expo prebuild and rebuild the native app; Metro reloads and Expo Go do not verify the final launch screen.
 
@@ -107,7 +131,7 @@ Run `npx expo prebuild --platform ios --no-clean` after installing or updating t
 
 For signed device or EAS builds, enable App Groups and Keychain Sharing for the app identifier `im.jiaxin.myrabbit` and extension identifier `im.jiaxin.myrabbit.widgets`. The plugin configures their shared App Group `group.im.jiaxin.myrabbit.widgets` and Keychain group `$(AppIdentifierPrefix)im.jiaxin.myrabbit.widget-refresh`. Provisioning profiles must allow the configured groups. If you change the bundle identifier, use the plugin's derived identifiers.
 
-Open a Dashboard successfully after installing or updating the app, then long-press the iOS Home Screen, choose **Edit → Add Widget**, and select **MyRabbit**. All sizes show the current site's domain and favicon when available, with the update time and reporting period along the bottom. On iOS 17 and later, the refresh button fetches fresh metrics on the Home Screen. Tapping the rest of the widget opens the Dashboard. Changing sites or analytics timezone clears the old snapshot. Removing or replacing a connection clears widget data locally.
+Open a Dashboard successfully after installing or updating the app, then long-press the iOS Home Screen, choose **Edit → Add Widget**, and select **MyRabbit**. All sizes show the current site's domain and favicon when available, with the update time and reporting period along the bottom. On iOS 17 and later, the refresh button requests new metrics on the Home Screen. The widget shows the last successful metrics while WidgetKit fetches the update. Tapping the rest of the widget opens the Dashboard. Changing sites or analytics timezone clears the old snapshot. Removing or replacing a connection clears widget data locally.
 
 Select **Last 7 Days** in the app to show today and the preceding six calendar days in the widget, compared with the preceding seven days. The widget uses **Last 7 Days** for **Last 30 Days**, **This Month**, **This Year**, and **All Time**. A longer custom range shows its final seven days. The refresh button keeps the widget’s reporting period, and tapping the widget keeps the app’s date selection.
 

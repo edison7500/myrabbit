@@ -1,6 +1,18 @@
 export const CLOUD_URL = 'https://app.rybbit.io';
 export type HostingMode = 'cloud' | 'self-host';
 export type ConnectionConfig = { mode: HostingMode; baseUrl: string; apiKey: string };
+export type SavedConnection = ConnectionConfig & { connectionId: string | null };
+
+export function createConnectionId(): string {
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    // This local identifier separates saved connections and is not an authentication secret.
+    for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
 export function normalizeServerUrl(value: string): string {
   let url: URL;

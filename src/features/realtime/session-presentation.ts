@@ -1,20 +1,26 @@
+import type { Language } from '@/stores/language';
 import { lightColors, type ThemeColors } from '@/constants/theme';
-export function visitorIdentity(id: string, palette: ThemeColors = lightColors) {
+export function visitorIdentity(id: string, palette: ThemeColors = lightColors, language?: Language) {
   let hash = 0;
   for (const character of id) hash = (Math.imul(hash, 31) + character.charCodeAt(0)) >>> 0;
   const colors = palette.avatars;
-  const adjectives = ['Purple', 'Emerald', 'Amber', 'Azure', 'Rose', 'Indigo'];
-  const animals = ['Rabbit', 'Otter', 'Fox', 'Puma', 'Owl', 'Deer', 'Condor', 'Finch'];
+  const adjectives = language === 'zh-Hans' ? ['紫色', '翠绿', '琥珀色', '蔚蓝', '玫瑰色', '靛蓝'] : ['Purple', 'Emerald', 'Amber', 'Azure', 'Rose', 'Indigo'];
+  const animals = language === 'zh-Hans' ? ['兔子', '水獭', '狐狸', '美洲狮', '猫头鹰', '鹿', '秃鹰', '雀鸟'] : ['Rabbit', 'Otter', 'Fox', 'Puma', 'Owl', 'Deer', 'Condor', 'Finch'];
   const index = hash % colors.length;
-  return { name: `${adjectives[index]} ${animals[Math.floor(hash / colors.length) % animals.length]}`, color: colors[index] };
+  return { name: `${adjectives[index]}${language === 'zh-Hans' ? '' : ' '}${animals[Math.floor(hash / colors.length) % animals.length]}`, color: colors[index] };
 }
-export function sessionDuration(seconds: number | null) {
+export function sessionDuration(seconds: number | null, language?: Language) {
   if (seconds === null) return '—';
   const whole = Math.floor(seconds);
+  if (language === 'zh-Hans') {
+    if (whole < 60) return `${whole} 秒`;
+    if (whole < 3600) return `${Math.floor(whole / 60)} 分 ${whole % 60} 秒`;
+    return `${Math.floor(whole / 3600)} 小时 ${Math.floor(whole % 3600 / 60)} 分`;
+  }
   return whole < 60 ? `${whole}s` : whole < 3600 ? `${Math.floor(whole / 60)}m ${whole % 60}s` : `${Math.floor(whole / 3600)}h ${Math.floor(whole % 3600 / 60)}m`;
 }
-export function referrerLabel(referrer: string) {
-  if (!referrer.trim()) return 'Direct';
+export function referrerLabel(referrer: string, language?: Language) {
+  if (!referrer.trim()) return language === 'zh-Hans' ? '直接访问' : 'Direct';
   try { return new URL(referrer).hostname.replace(/^www\./, '') || referrer; } catch { return referrer; }
 }
 export function sessionIsActive(end: string, now: number) {

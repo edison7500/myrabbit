@@ -187,11 +187,11 @@ struct WidgetSnapshot: Codable {
 }
 
 enum WidgetStorageError: LocalizedError {
-  case unavailable, invalidSnapshot, contextChanged
+  case unavailable, busy, invalidSnapshot, contextChanged
 
   var errorDescription: String? {
     switch self {
-    case .unavailable: return "Widget shared storage is unavailable."
+    case .unavailable, .busy: return "Widget shared storage is unavailable."
     case .invalidSnapshot: return "The widget snapshot is invalid."
     case .contextChanged: return "The active widget changed before this snapshot was saved."
     }
@@ -203,6 +203,25 @@ struct WidgetEnvelope: Codable {
   var snapshot: WidgetSnapshot?
   var favicon: Data? = nil
   var refreshID: UUID? = nil
+  var refreshRequest: WidgetRefreshRequest? = nil
+}
+
+struct WidgetRefreshRequest: Codable {
+  let date: Date
+  var claimed = false
+
+  func isRecent(at now: Date) -> Bool {
+    let age = now.timeIntervalSince(date)
+    return age >= 0 && age < 30
+  }
+}
+
+struct WidgetCache {
+  var snapshot: WidgetSnapshot? = nil
+  var favicon: Data? = nil
+  var hasContext = false
+  var refreshID: UUID? = nil
+  var hasPendingRefresh = false
 }
 
 struct WidgetRefreshCredential: Decodable {
@@ -266,14 +285,18 @@ enum WidgetSnapshotStore {
     try data.write(to: fileURL(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 
-  private static func withWriteLock<T>(_ operation: () throws -> T) throws -> T {
+  private static func withWriteLock<T>(nonBlocking: Bool = false, _ operation: () throws -> T) throws -> T {
     // The host and WidgetKit run as separate processes. Keep the read/modify/write
     // transaction serialized even though each replacement is already atomic.
     let lockPath = try fileURL().appendingPathExtension("lock").path
     let descriptor = open(lockPath, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
     guard descriptor >= 0 else { throw WidgetStorageError.unavailable }
     defer { close(descriptor) }
-    guard flock(descriptor, LOCK_EX) == 0 else { throw WidgetStorageError.unavailable }
+    let mode = nonBlocking ? LOCK_EX | LOCK_NB : LOCK_EX
+    guard flock(descriptor, mode) == 0 else {
+      if nonBlocking && errno == EWOULDBLOCK { throw WidgetStorageError.busy }
+      throw WidgetStorageError.unavailable
+    }
     defer { flock(descriptor, LOCK_UN) }
     return try operation()
   }
@@ -311,21 +334,63 @@ enum WidgetSnapshotStore {
       if let existing = current.snapshot, existing.reportingRange == snapshot.reportingRange,
          existing.updatedAt > snapshot.updatedAt { return }
       if current.snapshot?.siteDomain != snapshot.siteDomain { current.favicon = nil }
+      if let request = current.refreshRequest,
+         snapshot.updatedDate > request.date || current.snapshot?.reportingRange != snapshot.reportingRange {
+        current.refreshRequest = nil
+      }
       current.snapshot = snapshot
       try save(current)
     }
   }
 
-  static func writeRefresh(_ snapshot: WidgetSnapshot, id: UUID, startedAt: Date) throws {
-    let snapshot = try snapshot.validated()
+  static func requestRefresh() async throws {
+    // The host can suspend while holding the lock. Limit the tap's wait for it.
+    for attempt in 0...3 {
+      try Task.checkCancellation()
+      do {
+        try withWriteLock(nonBlocking: true) {
+          let now = Date()
+          guard var current = try readEnvelope(), current.refreshID != nil, current.snapshot != nil,
+                current.refreshRequest?.isRecent(at: now) != true else { return }
+          current.refreshRequest = WidgetRefreshRequest(date: now)
+          try save(current)
+        }
+        return
+      } catch WidgetStorageError.busy where attempt < 3 {
+        try await Task.sleep(nanoseconds: 25_000_000)
+      }
+    }
+  }
+
+  static func claimRefreshRequest() throws -> (snapshot: WidgetSnapshot, id: UUID, date: Date)? {
     try withWriteLock {
-      guard var current = try readEnvelope(), current.refreshID == id,
-            let previous = current.snapshot, previous.siteId == snapshot.siteId,
-            previous.siteDomain == snapshot.siteDomain, previous.reportingRange == snapshot.reportingRange
-      else { throw WidgetStorageError.contextChanged }
-      guard previous.updatedDate <= startedAt else { return }
-      current.snapshot = snapshot
+      guard var current = try readEnvelope(), let id = current.refreshID,
+            var request = current.refreshRequest, !request.claimed, request.isRecent(at: Date()),
+            let snapshot = try current.snapshot?.validated(), snapshot.updatedDate <= request.date else { return nil }
+      request.claimed = true
+      current.refreshRequest = request
       try save(current)
+      return (snapshot, id, request.date)
+    }
+  }
+
+  static func finishRefresh(_ snapshot: WidgetSnapshot?, id: UUID, requestedAt: Date) throws -> Bool {
+    let validated = try? snapshot?.validated()
+    return try withWriteLock {
+      guard var current = try readEnvelope(), current.refreshID == id,
+            current.refreshRequest?.date == requestedAt else { return false }
+      current.refreshRequest = nil
+      let updated: Bool
+      if let validated, let previous = current.snapshot, previous.updatedDate <= requestedAt,
+         previous.siteId == validated.siteId, previous.siteDomain == validated.siteDomain,
+         previous.timeZone == validated.timeZone, previous.reportingRange == validated.reportingRange {
+        current.snapshot = validated
+        updated = true
+      } else {
+        updated = false
+      }
+      try save(current)
+      return updated
     }
   }
 
@@ -342,8 +407,10 @@ enum WidgetSnapshotStore {
     }
   }
 
-  static func loadCache() -> (snapshot: WidgetSnapshot?, favicon: Data?, hasContext: Bool, refreshID: UUID?) {
-    guard let envelope = try? readEnvelope(), envelope.contextDigest != nil else { return (nil, nil, false, nil) }
-    return (try? envelope.snapshot?.validated(), envelope.favicon, true, envelope.refreshID)
+  static func loadCache() -> WidgetCache {
+    guard let envelope = try? readEnvelope(), envelope.contextDigest != nil else { return WidgetCache() }
+    let hasPendingRefresh = envelope.refreshRequest.map { !$0.claimed && $0.isRecent(at: Date()) } ?? false
+    return WidgetCache(snapshot: try? envelope.snapshot?.validated(), favicon: envelope.favicon,
+                       hasContext: true, refreshID: envelope.refreshID, hasPendingRefresh: hasPendingRefresh)
   }
 }

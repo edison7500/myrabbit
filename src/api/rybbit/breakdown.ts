@@ -1,4 +1,4 @@
-import { buildAnalyticsContextQuery, type AnalyticsQueryContext } from './analytics-context';
+import { buildAnalyticsContextQuery, buildAnalyticsSnapshotQuery, type AnalyticsQueryContext, type AnalyticsSnapshot } from './analytics-context';
 import { request } from './request';
 import { loadConnection } from '@/storage/connection';
 
@@ -78,14 +78,14 @@ function positiveInteger(value: number, field: string, maximum?: number) {
   return value;
 }
 
-export async function getBreakdown({ context, dimension, page = 1, limit = 100 }: BreakdownQuery, signal: AbortSignal): Promise<BreakdownPage> {
+export async function getBreakdown({ context, dimension, page = 1, limit = 100 }: BreakdownQuery, signal: AbortSignal, snapshot?: AnalyticsSnapshot): Promise<BreakdownPage> {
   positiveInteger(page, 'page');
   positiveInteger(limit, 'limit', 100);
   const config = await loadConnection();
   if (!config) throw new Error('Configure your Rybbit connection first.');
   if (config.baseUrl !== context.serverUrl) throw new Error('The analytics connection changed. Try again.');
 
-  const query = buildAnalyticsContextQuery(context);
+  const query = snapshot ? buildAnalyticsSnapshotQuery(context, snapshot) : buildAnalyticsContextQuery(context);
   query.set('parameter', dimension);
   query.set('limit', String(limit));
   query.set('page', String(page));

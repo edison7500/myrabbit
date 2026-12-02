@@ -151,3 +151,73 @@ test('closing settings without a selected site returns to startup and prevents i
   await act(async () => close.unmount());
   await view.unmount();
 });
+
+test('the Settings tab registers Theme, Language, and each AI provider as stack destinations', async () => {
+  const load = createLoader({
+    'expo-router/stack': { Stack: { Screen: 'StackScreen' } },
+    '@/components/tab-stack': { TabStack: 'TabStack' },
+  });
+  const { default: Layout, unstable_settings } = load('src/app/(tabs)/settings/_layout.tsx');
+  let tree;
+  await act(async () => { tree = create(React.createElement(Layout)); });
+  assert.equal(unstable_settings.initialRouteName, 'index');
+  assert.equal(tree.root.findByType('TabStack').props.title, 'Settings');
+  assert.deepEqual(tree.root.findAllByType('StackScreen').map(({ props }) => [props.name, props.options?.title]), [
+    ['index', undefined], ['theme', 'Theme'], ['language', 'Language'], ['ai-provider/index', 'AI Provider'],
+    ['ai-provider/ollama', 'Ollama'], ['ai-provider/openrouter', 'OpenRouter'],
+  ]);
+  await act(async () => tree.unmount());
+});
+
+test('choosing a language updates the Settings row, selected option, and navigation titles', async t => {
+  const writes = [];
+  let writeFails = true;
+  const load = createLoader({
+    'expo-router/stack': { Stack: { Screen: 'StackScreen' } },
+    'lucide-react-native': { Languages: 'Languages' },
+    'react-native': native,
+    '@/components/screen': { Screen: 'Screen' },
+    '@/components/settings-table': { SettingsTable: 'SettingsTable' },
+    '@/components/tab-stack': { TabStack: 'TabStack' },
+    '@/storage/language': {
+      loadLanguage: async () => 'en',
+      saveLanguage: async language => {
+        if (writeFails) throw new Error('Storage unavailable');
+        writes.push(language);
+      },
+    },
+  });
+  const { LanguageProvider } = load('src/stores/language-provider.tsx');
+  const { LanguageSettings, LanguageSettingsScreen } = load('src/features/settings/language-settings.tsx');
+  const Layout = load('src/app/(tabs)/settings/_layout.tsx').default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(LanguageProvider, null,
+    React.createElement(Layout), React.createElement(LanguageSettings), React.createElement(LanguageSettingsScreen))); });
+  t.after(() => act(async () => tree.unmount()));
+
+  const tables = () => tree.root.findAllByType('SettingsTable');
+  const getLink = () => tables()[0].props.rows[0];
+  const options = () => tables()[1].props.rows;
+  const choose = async label => act(async () => options().find(row => row.label === label).onPress());
+  const title = () => tree.root.findByType('TabStack').props.title;
+  assert.equal(getLink().href, '/(tabs)/settings/language');
+  assert.equal(getLink().value, 'English');
+
+  await choose('简体中文');
+  assert.equal(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, 'Could not save your language. Try again.');
+  assert.equal(getLink().value, 'English');
+  writeFails = false;
+  await choose('简体中文');
+  assert.equal(title(), '设置');
+  assert.equal(tree.root.findByType('Screen').props.title, '语言');
+  assert.equal(tree.root.findByProps({ name: 'language' }).props.options.title, '语言');
+  assert.equal(getLink().label, '语言');
+  assert.equal(getLink().value, '简体中文');
+  assert.equal(options().find(row => row.selected).label, '简体中文');
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
+
+  await choose('English');
+  assert.equal(title(), 'Settings');
+  assert.equal(options().find(row => row.selected).label, 'English');
+  assert.deepEqual(writes, ['zh-Hans', 'en']);
+});

@@ -1,3 +1,6 @@
+import { useLanguage, type Language } from '@/stores/language';
+import { localizeError } from '@/localization/errors';
+import { formatMetricValue, metricLabelsZh } from '@/features/metrics/metric-format';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
 import { Host, Picker } from '@expo/ui';
@@ -19,41 +22,46 @@ import { countryFlag } from '@/features/realtime/session-presentation';
 import { useChartResource } from './use-chart-resource';
 
 export type ExploreChartsHandle = { refresh: () => Promise<unknown> };
-type Choice = { value: RankingKind; label: string };
+type Choice = { value: RankingKind; label: string; labelZh: string };
 const content: Choice[] = [
-  { value: 'pathname', label: 'Pages' }, { value: 'page_title', label: 'Titles' },
-  { value: 'entry_page', label: 'Entries' }, { value: 'exit_page', label: 'Exits' },
-  { value: 'hostname', label: 'Hostnames' },
+  { value: 'pathname', label: 'Pages', labelZh: '页面' }, { value: 'page_title', label: 'Titles', labelZh: '页面标题' },
+  { value: 'entry_page', label: 'Entries', labelZh: '入口页' }, { value: 'exit_page', label: 'Exits', labelZh: '退出页' },
+  { value: 'hostname', label: 'Hostnames', labelZh: '主机名' },
 ];
 const devices: Choice[] = [
-  { value: 'browser', label: 'Browsers' }, { value: 'device_type', label: 'Devices' },
-  { value: 'operating_system', label: 'Operating Systems' }, { value: 'dimensions', label: 'Screen Dimensions' },
+  { value: 'browser', label: 'Browsers', labelZh: '浏览器' }, { value: 'device_type', label: 'Devices', labelZh: '设备' },
+  { value: 'operating_system', label: 'Operating Systems', labelZh: '操作系统' }, { value: 'dimensions', label: 'Screen Dimensions', labelZh: '屏幕尺寸' },
 ];
 const locations: Choice[] = [
-  { value: 'country', label: 'Countries' }, { value: 'region', label: 'Regions' }, { value: 'city', label: 'Cities' },
-  { value: 'language', label: 'Languages' }, { value: 'timezone', label: 'Timezones' },
+  { value: 'country', label: 'Countries', labelZh: '国家或地区' }, { value: 'region', label: 'Regions', labelZh: '地区' }, { value: 'city', label: 'Cities', labelZh: '城市' },
+  { value: 'language', label: 'Languages', labelZh: '语言' }, { value: 'timezone', label: 'Timezones', labelZh: '时区' },
 ];
 const events: Choice[] = [
-  { value: 'custom', label: 'Custom Events' }, { value: 'outbound', label: 'Outbound' },
-  { value: 'button_click', label: 'Buttons' }, { value: 'form_submit', label: 'Forms' }, { value: 'copy', label: 'Copies' },
+  { value: 'custom', label: 'Custom Events', labelZh: '自定义事件' }, { value: 'outbound', label: 'Outbound', labelZh: '出站链接' },
+  { value: 'button_click', label: 'Buttons', labelZh: '按钮点击' }, { value: 'form_submit', label: 'Forms', labelZh: '表单提交' }, { value: 'copy', label: 'Copies', labelZh: '复制' },
 ];
 export const rankingSections = {
-  content: { title: 'Content', Icon: FileText, choices: content, eventCounts: false },
-  technology: { title: 'Technology', Icon: Laptop, choices: devices, eventCounts: false },
-  locations: { title: 'Locations', Icon: Globe, choices: locations, eventCounts: false },
-  events: { title: 'Events', Icon: MousePointerClick, choices: events, eventCounts: true },
+  content: { title: 'Content', titleZh: '内容', Icon: FileText, choices: content, eventCounts: false },
+  technology: { title: 'Technology', titleZh: '技术', Icon: Laptop, choices: devices, eventCounts: false },
+  locations: { title: 'Locations', titleZh: '地理位置', Icon: Globe, choices: locations, eventCounts: false },
+  events: { title: 'Events', titleZh: '事件', Icon: MousePointerClick, choices: events, eventCounts: true },
 };
 export type RankingSection = keyof typeof rankingSections;
-const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const countryNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
-const languageNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'language' }) : null;
+const dayNames = {
+  en: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+  'zh-Hans': ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+};
+const displayNames = typeof Intl.DisplayNames === 'function' ? {
+  en: { country: new Intl.DisplayNames('en', { type: 'region' }), language: new Intl.DisplayNames('en', { type: 'language' }) },
+  'zh-Hans': { country: new Intl.DisplayNames('zh-Hans', { type: 'region' }), language: new Intl.DisplayNames('zh-Hans', { type: 'language' }) },
+} : null;
 
-export function rankingLabel(value: string, kind: RankingKind) {
-  if (content.some(choice => choice.value === kind)) return kind === 'hostname' ? value : value || 'Other';
-  if (!value || value === '-') return 'Unknown';
+export function rankingLabel(value: string, kind: RankingKind, language: Language = 'en') {
+  if (content.some(choice => choice.value === kind)) return kind === 'hostname' ? value : value || (language === 'zh-Hans' ? '其他' : 'Other');
+  if (!value || value === '-') return language === 'zh-Hans' ? '未知' : 'Unknown';
   try {
-    if (kind === 'country' && countryFlag(value)) return countryNames?.of(value.toUpperCase()) || value;
-    if (kind === 'language') return languageNames?.of(value) || value;
+    if (kind === 'country' && countryFlag(value)) return displayNames?.[language].country.of(value.toUpperCase()) || value;
+    if (kind === 'language') return displayNames?.[language].language.of(value) || value;
   } catch { /* Preserve unrecognized self-hosted values. */ }
   return value;
 }
@@ -87,14 +95,15 @@ export function ChartStatus({ title, loading, error, empty, children, onRetry }:
   title: string; loading: boolean; error: string; empty: boolean; children?: ReactNode; onRetry: () => void;
 }) {
   const { scheme } = useTheme();
+  const { language, text } = useLanguage();
   const styles = themedStyles[scheme];
   return <>
-    {loading && empty ? <LoadingSkeleton variant="list" label={`Loading ${title.toLowerCase()}`} /> : null}
-    {error ? <View style={styles.state}><Text accessibilityRole="alert" style={styles.secondary}>{error}</Text>
-      {!empty ? <Text style={styles.secondary}>Showing the last successful update.</Text> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={`Retry ${title}`} onPress={onRetry} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable>
+    {loading && empty ? <LoadingSkeleton variant="list" label={text(`Loading ${title.toLowerCase()}`, `正在加载${title}`)} /> : null}
+    {error ? <View style={styles.state}><Text accessibilityRole="alert" style={styles.secondary}>{localizeError(error, language)}</Text>
+      {!empty ? <Text style={styles.secondary}>{text('Showing the last successful update.', '当前显示上次成功更新的数据。')}</Text> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={text(`Retry ${title}`, `重试加载${title}`)} onPress={onRetry} style={styles.retry}><Text style={styles.retryText}>{text('Try again', '重试')}</Text></Pressable>
     </View> : null}
-    {!loading && !error && empty ? <Text style={styles.stateText}>No {title.toLowerCase()} data for this range.</Text> : null}
+    {!loading && !error && empty ? <Text style={styles.stateText}>{text(`No ${title.toLowerCase()} data for this range.`, `此日期范围内暂无${title}数据。`)}</Text> : null}
     {children}
   </>;
 }
@@ -103,7 +112,9 @@ function useRankingSection(section: RankingSection, context: AnalyticsQueryConte
   const { scheme } = useTheme();
   const styles = themedStyles[scheme];
   const router = useRouter();
-  const { title, Icon, choices, eventCounts } = rankingSections[section];
+  const { language, text } = useLanguage();
+  const { title, titleZh, Icon, choices, eventCounts } = rankingSections[section];
+  const sectionLabel = text(title, titleZh);
   const [kind, setKind] = useState(choices[0].value);
   const resourceKey = useMemo(() => ({ context, kind }), [context, kind]);
   const loader = useCallback((signal: AbortSignal) => load(context, kind, signal), [context, kind, load]);
@@ -111,22 +122,26 @@ function useRankingSection(section: RankingSection, context: AnalyticsQueryConte
   const items = resource.data?.items ?? [];
   const visible = items.slice(0, 5);
   const maximum = Math.max(1, ...items.map(item => item.count));
-  const selectedLabel = choices.find(choice => choice.value === kind)!.label;
-  const header = <SectionHeading title={title} icon={Icon} accessibilityLabel={`See all ${title}`}
+  const selected = choices.find(choice => choice.value === kind)!;
+  const selectedLabel = text(selected.label, selected.labelZh);
+  const header = <SectionHeading title={sectionLabel} icon={Icon} accessibilityLabel={text(`See all ${sectionLabel}`, `查看全部${sectionLabel}`)}
     onPress={() => router.push({ pathname: '/explore/[section]', params: { section, kind } })} />;
   const content = <Surface style={styles.card}>
       <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
-        {choices.map(choice => <Pressable key={choice.value} accessibilityRole="tab" accessibilityLabel={`${title}: ${choice.label}`}
+        {choices.map(choice => <Pressable key={choice.value} accessibilityRole="tab" accessibilityLabel={text(`${sectionLabel}: ${choice.label}`, `${sectionLabel}：${choice.labelZh}`)}
           accessibilityState={{ selected: choice.value === kind }} aria-selected={choice.value === kind}
           onPress={() => setKind(choice.value)}
           style={[styles.tab, choice.value === kind && styles.selectedTab]}>
-          <Text style={[styles.tabText, choice.value === kind && styles.selectedTabText]}>{choice.label}</Text>
+          <Text style={[styles.tabText, choice.value === kind && styles.selectedTabText]}>{text(choice.label, choice.labelZh)}</Text>
         </Pressable>)}
       </ScrollView>
-      <View style={styles.columnHeading}><Text style={styles.secondary}>{selectedLabel}</Text><Text style={styles.secondary}>{eventCounts ? 'Count' : 'Sessions'}</Text></View>
+      <View style={styles.columnHeading}><Text style={styles.secondary}>{selectedLabel}</Text><Text style={styles.secondary}>{eventCounts ? text('Count', '次数') : text('Sessions', '会话数')}</Text></View>
       <ChartStatus title={selectedLabel} loading={resource.loading} error={resource.error} empty={items.length === 0} onRetry={resource.reload}>
         {visible.map(item => <RankingBar key={item.value} item={item} kind={kind} maximum={maximum} firstPercentage={items[0]?.percentage} eventCounts={eventCounts} onSelect={kind === 'browser' ? onBrowserSelect : undefined} />)}
-        {items.length ? <Text style={styles.caption}>Showing {visible.length} of {resource.data!.totalCount.toLocaleString()}{resource.loading ? ' · Updating…' : ''}</Text> : null}
+        {items.length ? <Text style={styles.caption}>{text(
+          `Showing ${visible.length} of ${resource.data!.totalCount.toLocaleString()}`,
+          `显示 ${visible.length} 项，共 ${resource.data!.totalCount.toLocaleString(language)} 项`,
+        )}{resource.loading ? text(' · Updating…', ' · 正在更新…') : ''}</Text> : null}
       </ChartStatus>
     </Surface>;
   return { section: { key: title, header, content }, reload: resource.reload };
@@ -135,76 +150,88 @@ function useRankingSection(section: RankingSection, context: AnalyticsQueryConte
 export function RankingBar({ item, kind, maximum, firstPercentage, eventCounts, onSelect }: { item: RankingItem; kind: RankingKind; maximum: number; firstPercentage?: number; eventCounts: boolean; onSelect?: (value: string) => void }) {
   const { scheme } = useTheme();
   const styles = themedStyles[scheme];
-  const label = rankingLabel(item.value, kind);
+  const { language, text } = useLanguage();
+  const label = rankingLabel(item.value, kind, language);
+  const count = item.count.toLocaleString(language === 'zh-Hans' ? language : undefined);
+  const countLabel = eventCounts ? text('events', '次事件') : text('sessions', '次会话');
   const width = item.percentage !== undefined && firstPercentage !== undefined
     ? item.percentage * (firstPercentage ? 100 / firstPercentage : 1)
     : item.count / maximum * 100;
   const flag = kind === 'country' ? countryFlag(item.value) : kind === 'region' || kind === 'city' ? countryFlag(item.value.split('-')[0]) : null;
   const Container = onSelect ? Pressable : View;
-  return <Container accessible accessibilityRole={onSelect ? 'button' : undefined} accessibilityHint={onSelect ? 'Filter analytics by this browser' : undefined}
-    onPress={onSelect ? () => onSelect(item.value) : undefined} accessibilityLabel={`${label}, ${item.count.toLocaleString()} ${eventCounts ? 'events' : 'sessions'}`} style={styles.rank}>
+  return <Container accessible accessibilityRole={onSelect ? 'button' : undefined} accessibilityHint={onSelect ? text('Filter analytics by this browser', '按此浏览器筛选分析数据') : undefined}
+    onPress={onSelect ? () => onSelect(item.value) : undefined} accessibilityLabel={text(`${label}, ${count} ${countLabel}`, `${label}，${count} ${countLabel}`)} style={styles.rank}>
     <View accessible={false} style={[styles.rankFill, { width: `${Math.min(100, width)}%` }]} />
     {kind === 'browser' || kind === 'device_type' || kind === 'operating_system' || kind === 'dimensions'
       ? <AnalyticsItemIcon kind={kind} value={item.value} /> : null}
     {flag ? <Text accessible={false} style={styles.flag}>{flag}</Text> : null}
     <Text selectable={!onSelect} numberOfLines={content.some(choice => choice.value === kind) ? 2 : 1} style={styles.rankLabel}>{label}</Text>
-    <Text selectable={!onSelect} style={styles.rankCount}>{item.count.toLocaleString()}</Text>
+    <Text selectable={!onSelect} style={styles.rankCount}>{count}</Text>
   </Container>;
 }
 
 function useWeeklySection(context: AnalyticsQueryContext, load: typeof getWeeklyTrend) {
+  const { text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const [metric, setMetric] = useState<WeeklyMetric>('users');
   const loader = useCallback((signal: AbortSignal) => load(context, signal), [context, load]);
   const resource = useChartResource(loader);
-  const header = <SectionHeading title="Weekly Trends" icon={ChartNoAxesColumn} />;
+  const header = <SectionHeading title={text('Weekly Trends', '周趋势')} icon={ChartNoAxesColumn} />;
   const content = <Surface style={styles.card}>
-      <View accessibilityLabel="Weekly trend metric" style={styles.picker}>
+      <View accessibilityLabel={text('Weekly trend metric', '周趋势指标')} style={styles.picker}>
         <Host matchContents={{ vertical: true }} colorScheme={scheme} seedColor={colors.accent} style={{ flex: 1 }}>
           <Picker selectedValue={metric} onValueChange={setMetric}>
-            {(Object.keys(weeklyMetrics) as WeeklyMetric[]).map(value => <Picker.Item key={value} value={value} label={weeklyMetrics[value]} />)}
+            {(Object.keys(weeklyMetrics) as WeeklyMetric[]).map(value => <Picker.Item key={value} value={value} label={text(weeklyMetrics[value], value === 'users' ? '独立访客' : metricLabelsZh[value])} />)}
           </Picker>
         </Host>
       </View>
-      <Text style={styles.secondary}>Average per hourly bucket · {context.timeZone}</Text>
-      <ChartStatus title="weekly trends" loading={resource.loading} error={resource.error} empty={!resource.data?.length} onRetry={resource.reload}>
+      <Text style={styles.secondary}>{text(`Average per hourly bucket · ${context.timeZone}`, `按小时计算的平均值 · ${context.timeZone}`)}</Text>
+      <ChartStatus title={text('weekly trends', '周趋势')} loading={resource.loading} error={resource.error} empty={!resource.data?.length} onRetry={resource.reload}>
         {resource.data?.length ? <WeeklyHeatmap key={metric} points={resource.data} metric={metric} /> : null}
       </ChartStatus>
     </Surface>;
   return { section: { key: 'weekly', header, content }, reload: resource.reload, loading: resource.loading };
 }
 
-function metricValue(value: number, metric: WeeklyMetric) {
+function metricValue(value: number, metric: WeeklyMetric, language: Language) {
   if (metric === 'bounce_rate') return `${value.toFixed(1)}%`;
-  if (metric === 'session_duration') return `${Math.floor(Math.round(value) / 60)}m ${Math.round(value) % 60}s`;
-  return value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  if (metric === 'session_duration') return formatMetricValue(value, metric, language);
+  return value.toLocaleString(language === 'zh-Hans' ? language : undefined, { maximumFractionDigits: 1 });
 }
 
 export function WeeklyHeatmap({ points, metric }: { points: HourlyPoint[]; metric: WeeklyMetric }) {
   const { scheme } = useTheme();
   const styles = themedStyles[scheme];
+  const { language, text } = useLanguage();
+  const days = dayNames[language];
+  const metricLabel = text(weeklyMetrics[metric], metric === 'users' ? '独立访客' : metricLabelsZh[metric]);
+  function describeValue(value: number | null) {
+    if (value === null) return text('No hourly bucket', '此时段暂无数据');
+    const formatted = metricValue(value, metric, language);
+    return text(`${formatted} ${metricLabel}`, `${metricLabel} ${formatted}`);
+  }
   const grid = weeklyHeatmap(points, metric);
   const [selection, setSelection] = useState<{ day: number; hour: number } | null>(null);
   const maximum = Math.max(0, ...grid.flat().map(value => value ?? 0));
   const available = grid.some(day => day.some(value => value !== null));
   const selected = selection ? grid[selection.day][selection.hour] : null;
   return <View style={styles.heatmap}>
-    {!available ? <Text style={styles.stateText}>This server did not return {weeklyMetrics[metric].toLowerCase()} for hourly buckets.</Text> : null}
-    <View style={styles.heatRow}><View style={styles.hourLabel} />{dayNames.map(day => <Text key={day} style={styles.dayLabel}>{day}</Text>)}</View>
+    {!available ? <Text style={styles.stateText}>{text(`This server did not return ${metricLabel.toLowerCase()} for hourly buckets.`, `服务器未提供按小时统计的${metricLabel}数据。`)}</Text> : null}
+    <View style={styles.heatRow}><View style={styles.hourLabel} />{days.map(day => <Text key={day} style={styles.dayLabel}>{day}</Text>)}</View>
     {Array.from({ length: 24 }, (_, hour) => <View key={hour} style={styles.heatRow}>
-      <Text style={styles.hourLabel}>{hour % 2 === 1 ? `${hour % 12 || 12}${hour < 12 ? 'a' : 'p'}` : ''}</Text>
+      <Text style={styles.hourLabel}>{hour % 2 === 1 ? text(`${hour % 12 || 12}${hour < 12 ? 'a' : 'p'}`, `${hour}时`) : ''}</Text>
       {grid.map((day, d) => {
         const value = day[hour];
-        const label = `${dayNames[d]} ${String(hour).padStart(2, '0')}:00, ${value === null ? 'No hourly bucket' : `${metricValue(value, metric)} ${weeklyMetrics[metric]}`}`;
+        const label = `${days[d]} ${String(hour).padStart(2, '0')}:00${text(', ', '，')}${describeValue(value)}`;
         return <Pressable key={d} accessibilityRole="button" accessibilityLabel={label}
           onPress={() => setSelection({ day: d, hour })} style={[styles.heatCell, selection?.day === d && selection.hour === hour && styles.selectedCell]}>
           {value !== null && value > 0 ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.heatFill, { opacity: 0.15 + value / maximum * 0.85 }]} /> : null}
         </Pressable>;
       })}
     </View>)}
-    <Text accessibilityLiveRegion="polite" style={styles.selection}>{selection ? `${dayNames[selection.day]} ${String(selection.hour).padStart(2, '0')}:00 · ${selected === null ? 'No hourly bucket' : `${metricValue(selected, metric)} ${weeklyMetrics[metric]}`}` : 'Tap a cell to inspect its hourly average'}</Text>
-    <View style={styles.scale}><Text style={styles.secondary}>Less</Text>{[0.15, 0.35, 0.55, 0.75, 1].map(opacity => <View key={opacity} style={[styles.scaleCell, { opacity }]} />)}<Text style={styles.secondary}>More</Text></View>
+    <Text accessibilityLiveRegion="polite" style={styles.selection}>{selection ? `${days[selection.day]} ${String(selection.hour).padStart(2, '0')}:00 · ${describeValue(selected)}` : text('Tap a cell to inspect its hourly average', '轻点方格查看该时段的平均值')}</Text>
+    <View style={styles.scale}><Text style={styles.secondary}>{text('Less', '少')}</Text>{[0.15, 0.35, 0.55, 0.75, 1].map(opacity => <View key={opacity} style={[styles.scaleCell, { opacity }]} />)}<Text style={styles.secondary}>{text('More', '多')}</Text></View>
   </View>;
 }
 

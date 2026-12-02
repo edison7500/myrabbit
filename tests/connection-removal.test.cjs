@@ -7,6 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const originalFetch = global.fetch;
 afterEach(() => { global.fetch = originalFetch; });
 const config = { mode: 'self-host', baseUrl: 'https://analytics.test', apiKey: 'secret' };
+const localId = 'a'.repeat(32);
 const site = { id: '1', name: 'Example', domain: 'example.test', organization: 'Org' };
 
 test('native connection removal deletes only its SecureStore entry, with no network call', async () => {
@@ -28,18 +29,23 @@ test('web connection removal clears memory without writing browser storage or ca
   global.fetch = () => assert.fail('removal must not contact Rybbit');
   const storage = createLoader()('src/storage/connection.web.ts');
   await storage.saveConnection(config);
-  assert.deepEqual(await storage.loadConnection(), config);
+  const saved = await storage.loadConnection();
+  assert.match(saved.connectionId, /^[0-9a-f]{32}$/);
+  assert.deepEqual(saved, { ...config, connectionId: saved.connectionId });
   await storage.clearConnection();
   assert.equal(await storage.loadConnection(), null);
 });
 
 async function session({ selectionError = false, credentialError = false } = {}) {
   let observed; const events = [];
+  let saved = { ...config, connectionId: localId };
   const load = createLoader({
     '@/storage/date-range': { loadDateRange: async () => ({ preset: 'today' }), saveDateRange: async () => {} },
+    '@/storage/ai-report-cache': { clearCachedAiReports: async () => { events.push('reports'); } },
+    '@/storage/ai-report-history': { clearAiReportHistory: async () => { events.push('history'); } },
     '@/api/rybbit/client': { getSites: async () => [site] },
     '@/storage/connection': {
-      loadConnection: async () => config,
+      loadConnection: async () => saved,
       clearConnection: async () => { events.push('credentials'); if (credentialError) throw new Error('SecureStore unavailable'); },
     },
     '@/storage/selected-site': {
@@ -51,7 +57,7 @@ async function session({ selectionError = false, credentialError = false } = {})
   function Probe() { observed = useSession(); return null; }
   let tree;
   await act(async () => { tree = create(React.createElement(SessionProvider, null, React.createElement(Probe))); });
-  return { get current() { return observed; }, events, async unmount() { await act(async () => tree.unmount()); } };
+  return { get current() { return observed; }, events, replaceSaved(value) { saved = value; }, async unmount() { await act(async () => tree.unmount()); } };
 }
 
 test('disconnection clears credentials, selection, analytics context and filters locally', async () => {
@@ -59,8 +65,9 @@ test('disconnection clears credentials, selection, analytics context and filters
   const view = await session();
   await act(async () => view.current.selectFilters([{ parameter: 'country', type: 'equals', value: ['US'] }]));
   await act(async () => view.current.disconnect());
-  assert.deepEqual(view.events, ['selection', 'credentials']);
+  assert.deepEqual(view.events, ['selection', 'credentials', 'reports', 'history']);
   assert.equal(view.current.serverUrl, null);
+  assert.equal(view.current.connectionId, null);
   assert.equal(view.current.site, null);
   assert.equal(view.current.analyticsContext, null);
   assert.deepEqual(view.current.filters, []);
@@ -72,11 +79,46 @@ for (const failure of ['selectionError', 'credentialError']) {
     const view = await session({ [failure]: true });
     await act(async () => assert.rejects(view.current.disconnect(), /unavailable/));
     assert.equal(view.current.serverUrl, config.baseUrl);
+    assert.equal(view.current.connectionId, localId);
     assert.deepEqual(view.current.site, site);
     assert.deepEqual(view.events, failure === 'selectionError' ? ['selection'] : ['selection', 'credentials']);
     await view.unmount();
   });
 }
+
+test('the session exposes only the identity for its saved connection and resets it on replacement', async () => {
+  const view = await session();
+  assert.equal(view.current.connectionId, localId);
+  assert.equal(view.current.apiKey, undefined);
+
+  const replacementId = 'b'.repeat(32);
+  view.replaceSaved({ ...config, apiKey: 'replacement-credential', connectionId: replacementId });
+  await act(async () => view.current.connected(config.baseUrl));
+  assert.equal(view.current.connectionId, replacementId);
+  assert.equal(view.current.site, null);
+  assert.deepEqual(view.events, ['reports', 'history', 'selection']);
+
+  await act(async () => view.current.connected('https://another.test'));
+  assert.equal(view.current.connectionId, null);
+  await view.unmount();
+});
+
+test('a late identity read cannot restore a disconnected session', async () => {
+  const view = await session();
+  let finishRead;
+  view.replaceSaved(new Promise(resolve => { finishRead = resolve; }));
+  let connecting;
+  await act(async () => { connecting = view.current.connected(config.baseUrl); });
+  await act(async () => view.current.disconnect());
+  await act(async () => {
+    finishRead({ ...config, connectionId: localId });
+    await connecting;
+  });
+
+  assert.equal(view.current.serverUrl, null);
+  assert.equal(view.current.connectionId, null);
+  await view.unmount();
+});
 
 async function screen({ confirm = async () => true, disconnect = async () => {}, sites = [site] } = {}) {
   const routes = []; let confirmations = 0;
@@ -162,7 +204,7 @@ test('the API client exposes no site-deletion operation', () => {
 test('native confirmation explicitly describes local credentials and preserved server data', async () => {
   let alert;
   const { confirmConnectionRemoval } = createLoader({ 'react-native': { Alert: { alert: (...args) => { alert = args; } } } })('src/features/sites/confirm-connection-removal.ts');
-  const result = confirmConnectionRemoval(config.baseUrl);
+  const result = confirmConnectionRemoval(config.baseUrl, english => english);
   assert.equal(alert[0], 'Remove saved connection?');
   assert.match(alert[1], /saved API URL and API key/);
   assert.match(alert[1], /on this device/);
@@ -170,6 +212,20 @@ test('native confirmation explicitly describes local credentials and preserved s
   assert.doesNotMatch(alert[1], /secret/);
   alert[2][0].onPress();
   assert.equal(await result, false);
+});
+
+test('native confirmation localizes the removal prompt and keeps the server URL', async () => {
+  let alert;
+  const { confirmConnectionRemoval } = createLoader({ 'react-native': { Alert: { alert: (...args) => { alert = args; } } } })('src/features/sites/confirm-connection-removal.ts');
+  const result = confirmConnectionRemoval(config.baseUrl, (_english, chinese) => chinese);
+  assert.equal(alert[0], '移除已保存的连接？');
+  assert.ok(alert[1].includes(config.baseUrl));
+  assert.match(alert[1], /站点和分析数据会保留/);
+  assert.match(alert[1], /此设备/);
+  assert.equal(alert[2][0].text, '取消');
+  assert.equal(alert[2][1].text, '移除连接');
+  alert[2][1].onPress();
+  assert.equal(await result, true);
 });
 
 test('the real site row is an ordinary dashboard control without destructive accessibility actions', async () => {

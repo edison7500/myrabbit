@@ -4,6 +4,8 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { useTheme } from '@/stores/theme';
 import { AppearanceProvider } from '@/stores/appearance';
+import { LanguageProvider } from '@/stores/language-provider';
+import { useLanguage } from '@/stores/language';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-navigation';
@@ -16,7 +18,7 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 export const unstable_settings = { anchor: 'index' };
 
 export default function RootLayout() {
-  return <AppearanceProvider><ThemedRoot /></AppearanceProvider>;
+  return <LanguageProvider><AppearanceProvider><ThemedRoot /></AppearanceProvider></LanguageProvider>;
 }
 
 function ThemedRoot() {
@@ -34,16 +36,18 @@ function ThemedRoot() {
 function RootNavigator() {
   const { ready } = useSession();
   const { ready: appearanceReady, colors, scheme } = useTheme();
+  const { ready: languageReady, text } = useLanguage();
+  const restored = ready && appearanceReady && languageReady;
   useEffect(() => {
-    if (ready && appearanceReady) SplashScreen.hide();
-  }, [ready, appearanceReady]);
+    if (restored) SplashScreen.hide();
+  }, [restored]);
 
-  if (!ready || !appearanceReady) return null;
+  if (!restored) return null;
 
   return (
     <>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, orientation: 'portrait', contentStyle: { backgroundColor: colors.background },
+      <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal', orientation: 'portrait', contentStyle: { backgroundColor: colors.background },
         ...(process.env.EXPO_OS === 'ios' ? { headerTransparent: true,
           // iOS 26+ supplies scroll-edge glass; earlier versions need a blur backdrop.
           headerBlurEffect: Number.parseInt(String(Platform.Version), 10) >= 26 ? 'none' as const : 'systemChromeMaterial' as const,
@@ -52,9 +56,8 @@ function RootNavigator() {
         <Stack.Screen name="index" />
         <Stack.Screen name="(settings)" options={{ presentation: 'modal', contentStyle: { backgroundColor: colors.background } }} />
         <Stack.Screen name="referrers" options={{
-          title: 'Referrers',
+          title: text('Referrers', '引荐来源'),
           headerShown: true,
-          headerBackButtonDisplayMode: 'minimal',
           headerStyle: { backgroundColor: process.env.EXPO_OS === 'ios' ? 'transparent' : colors.background },
           headerTintColor: colors.accent,
           headerTitleStyle: { color: colors.text },
@@ -62,33 +65,30 @@ function RootNavigator() {
         }} />
         <Stack.Screen name="explore/[section]" options={{
           headerShown: true,
-          headerBackButtonDisplayMode: 'minimal',
           headerStyle: { backgroundColor: process.env.EXPO_OS === 'ios' ? 'transparent' : colors.background },
           headerTintColor: colors.accent,
           headerTitleStyle: { color: colors.text },
           headerShadowVisible: false,
         }} />
         <Stack.Screen name="traffic" options={{
-          title: 'Traffic',
+          title: text('Traffic', '流量'),
           headerShown: true,
-          headerBackButtonDisplayMode: 'minimal',
           headerStyle: { backgroundColor: process.env.EXPO_OS === 'ios' ? 'transparent' : colors.background },
           headerTintColor: colors.accent,
           headerTitleStyle: { color: colors.text },
           headerShadowVisible: false,
         }} />
         <Stack.Screen name="metrics/[metric]" options={{
-          title: 'Metric Trends',
+          title: text('Metric Trends', '指标趋势'),
           headerShown: true,
           orientation: 'all',
-          headerBackButtonDisplayMode: 'minimal',
           headerStyle: { backgroundColor: process.env.EXPO_OS === 'ios' ? 'transparent' : colors.background },
           headerTintColor: colors.accent,
           headerTitleStyle: { color: colors.text },
           headerShadowVisible: false,
         }} />
         <Stack.Screen name="(tabs)" options={{
-          title: 'Dashboard',
+          title: text('Dashboard', '概览'),
           orientation: 'portrait',
           // Each iOS tab owns its native navbar, allowing UIKit to track its scroll view.
           headerShown: process.env.EXPO_OS !== 'ios',

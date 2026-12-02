@@ -1,3 +1,5 @@
+import { useLanguage } from '@/stores/language';
+import { localizeError } from '@/localization/errors';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
 import { Redirect } from 'expo-router';
@@ -37,6 +39,7 @@ function ReferrerBreakdown({ site, context: analyticsContext, dateRange, timeZon
   loadBreakdown: BreakdownLoader;
 }) {
   const { selectFilters } = useSession();
+  const { language, text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const [items, setItems] = useState<BreakdownItem[]>([]);
@@ -137,33 +140,33 @@ function ReferrerBreakdown({ site, context: analyticsContext, dateRange, timeZon
   }
 
   const header = <View style={styles.header}>
-    <AnalyticsControls siteLabel={siteHeading(site)} range={dateRange} timeZone={timeZone} filters={analyticsContext.filters} onFiltersChange={selectFilters}
+    <AnalyticsControls siteLabel={siteHeading(site, text('Your site analytics.', '站点分析'))} range={dateRange} timeZone={timeZone} filters={analyticsContext.filters} onFiltersChange={selectFilters}
       disabled={loading || refreshing} onRangeChange={changeRange} />
     <View style={styles.sectionHeading}>
       <View style={styles.sectionCopy}>
-        <Text style={styles.description}>Where sessions came from for the selected range.</Text>
+        <Text style={styles.description}>{text('Where sessions came from for the selected range.', '所选日期范围内的会话来源。')}</Text>
       </View>
-      <Text style={styles.metric}>Sessions</Text>
+      <Text style={styles.metric}>{text('Sessions', '会话数')}</Text>
     </View>
     {error && items.length ? <View accessibilityRole="alert" style={styles.inlineError}>
-      <Text selectable style={styles.inlineErrorText}>{error}</Text>
-      <Pressable accessibilityRole="button" onPress={refresh} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable>
+      <Text selectable style={styles.inlineErrorText}>{localizeError(error, language)}</Text>
+      <Pressable accessibilityRole="button" onPress={refresh} style={styles.retry}><Text style={styles.retryText}>{text('Try again', '重试')}</Text></Pressable>
     </View> : null}
   </View>;
 
   const empty = loading || (refreshing && !items.length)
-    ? <LoadingState message="Loading referrers…" />
+    ? <LoadingState message={text('Loading referrers…', '正在加载引荐来源…')} />
     : error
-      ? <ErrorState message={error} onRetry={refresh} />
-      : <EmptyState message="No attributed referrers were recorded for this range. Direct-only sessions are not included." />;
+      ? <ErrorState message={localizeError(error, language)} onRetry={refresh} />
+      : <EmptyState message={text('No attributed referrers were recorded for this range. Direct-only sessions are not included.', '此日期范围内暂无可归因的引荐来源。统计仅包含有引荐来源的会话。')} />;
 
   const footer = items.length ? <View style={styles.footer}>
-    {loadingMore ? <ActivityIndicator accessibilityLabel="Loading more referrers" color={colors.accent} /> : null}
+    {loadingMore ? <ActivityIndicator accessibilityLabel={text('Loading more referrers', '正在加载更多引荐来源')} color={colors.accent} /> : null}
     {loadMoreError ? <>
-      <RankedListMessage>{loadMoreError}</RankedListMessage>
-      <Pressable accessibilityRole="button" onPress={() => loadMore(true)} style={styles.retry}><Text style={styles.retryText}>Try loading more</Text></Pressable>
+      <RankedListMessage>{localizeError(loadMoreError, language)}</RankedListMessage>
+      <Pressable accessibilityRole="button" onPress={() => loadMore(true)} style={styles.retry}><Text style={styles.retryText}>{text('Try loading more', '重试加载更多')}</Text></Pressable>
     </> : null}
-    {!loadingMore && !loadMoreError ? <RankedListMessage>{`Showing ${items.length.toLocaleString()} of ${totalCount.toLocaleString()} referrers`}</RankedListMessage> : null}
+    {!loadingMore && !loadMoreError ? <RankedListMessage>{text(`Showing ${items.length.toLocaleString()} of ${totalCount.toLocaleString()} referrers`, `显示 ${items.length.toLocaleString(language)} 个引荐来源，共 ${totalCount.toLocaleString(language)} 个`)}</RankedListMessage> : null}
   </View> : null;
 
   return <SafeAreaView style={styles.safe} edges={{ top: 'off', bottom: 'additive', left: 'additive', right: 'additive' }}>

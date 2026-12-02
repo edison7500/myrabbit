@@ -57,9 +57,6 @@ function withWidgetFiles(config, appGroup, keychainGroup) {
     info.MyRabbitWidgetsAppGroup = appGroup;
     info.MyRabbitWidgetsKeychainGroup = keychainGroup;
     info.NSAppTransportSecurity = { NSAllowsLocalNetworking: true, ...mod.ios?.infoPlist?.NSAppTransportSecurity };
-    if (mod.ios?.infoPlist?.NSLocalNetworkUsageDescription) {
-      info.NSLocalNetworkUsageDescription = mod.ios.infoPlist.NSLocalNetworkUsageDescription;
-    }
     await fs.writeFile(path.join(outputRoot, 'Info.plist'), plist.build(info));
     await fs.writeFile(path.join(outputRoot, `${TARGET_NAME}.entitlements`), plist.build(extensionEntitlements(appGroup, keychainGroup)));
     return mod;

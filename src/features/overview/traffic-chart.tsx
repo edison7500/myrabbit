@@ -1,3 +1,4 @@
+import { useLanguage } from '@/stores/language';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
 import Svg, { Circle, Defs, LinearGradient, Line, Path, Stop } from 'react-native-svg';
@@ -5,7 +6,7 @@ import { useId, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { buildAnalyticsQuery, type AnalyticsBucket, type AnalyticsDateRange } from '@/api/rybbit/date-range';
 import type { TrafficPoint, OverviewMetric } from '@/api/rybbit/client';
-import { formatMetricValue, metricLabels } from '@/features/metrics/metric-format';
+import { formatMetricValue, metricLabels, metricLabelsZh } from '@/features/metrics/metric-format';
 import { radii, spacing, typography } from '@/constants/theme';
 
 const initialChartWidth = 320;
@@ -126,6 +127,7 @@ export function TrendChart({ points: sourcePoints, bucket, series, accessibility
   comparisonPoints?: TrafficPoint[];
   interactive?: boolean;
 }) {
+  const { language, text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const [width, setWidth] = useState(initialChartWidth);
@@ -155,7 +157,14 @@ export function TrendChart({ points: sourcePoints, bucket, series, accessibility
   const selectedTime = selectedIndex === null ? '' : day
     ? `${String(selectedIndex - 1).padStart(2, '0')}:00–${String(selectedIndex).padStart(2, '0')}:00`
     : points[selectedIndex].time.replace('T', ' ').replace(/\.\d+Z$/, 'Z');
-  const selectedSummary = selectedIndex === null ? '' : `${selectedTime}${selectedIndex === elapsedCount ? ' · In progress' : ''}. ${lines.map(line => `${line.label ?? metricLabels[line.metric]}: ${formatMetricValue(line.values[selectedIndex], line.metric)}`).join('. ')}`;
+  const selectedSummary = selectedIndex === null ? '' : [
+    selectedTime + (selectedIndex === elapsedCount ? text(' · In progress', ' · 统计中') : ''),
+    ...lines.map(line => {
+      const label = line.label ?? text(metricLabels[line.metric], metricLabelsZh[line.metric]);
+      const value = formatMetricValue(line.values[selectedIndex], line.metric, language);
+      return text(`${label}: ${value}`, `${label}：${value}`);
+    }),
+  ].join(text('. ', '。'));
   function moveSelection(direction: number) {
     setSelection(Math.max(firstSelectable, Math.min(lastSelectable, (selectedIndex ?? firstSelectable) + direction)));
   }
@@ -196,11 +205,11 @@ export function TrendChart({ points: sourcePoints, bucket, series, accessibility
   return <View {...keyboardProps} style={styles.chart}
     onLayout={event => setWidth(Math.max(1, event.nativeEvent.layout.width))}>
     {canInspect ? <Pressable accessibilityRole="adjustable" accessibilityLabel={accessibilityLabel}
-      accessibilityHint={process.env.EXPO_OS === 'web' ? 'Click the chart or use arrow keys to inspect a time bucket.' : 'Tap the chart to inspect a time bucket. Swipe up or down to move between buckets.'}
-      accessibilityValue={{ min: firstSelectable, max: lastSelectable, now: selectedIndex ?? firstSelectable, text: selectedSummary || 'Choose a time bucket' }}
+      accessibilityHint={process.env.EXPO_OS === 'web' ? text('Click the chart or use arrow keys to inspect a time bucket.', '点击图表或使用方向键查看时段。') : text('Tap the chart to inspect a time bucket. Swipe up or down to move between buckets.', '轻点图表查看时段。向上或向下滑动切换时段。')}
+      accessibilityValue={{ min: firstSelectable, max: lastSelectable, now: selectedIndex ?? firstSelectable, text: selectedSummary || text('Choose a time bucket', '选择时段') }}
       aria-valuemin={firstSelectable} aria-valuemax={lastSelectable} aria-valuenow={selectedIndex ?? firstSelectable}
-      aria-valuetext={selectedSummary || 'Choose a time bucket'}
-      accessibilityActions={[{ name: 'increment', label: 'Next time bucket' }, { name: 'decrement', label: 'Previous time bucket' }]}
+      aria-valuetext={selectedSummary || text('Choose a time bucket', '选择时段')}
+      accessibilityActions={[{ name: 'increment', label: text('Next time bucket', '下一个时段') }, { name: 'decrement', label: text('Previous time bucket', '上一个时段') }]}
       onAccessibilityAction={({ nativeEvent }) => {
         if (nativeEvent.actionName === 'increment' || nativeEvent.actionName === 'decrement') {
           moveSelection(nativeEvent.actionName === 'increment' ? 1 : -1);
@@ -220,12 +229,12 @@ export function TrendChart({ points: sourcePoints, bucket, series, accessibility
     <View style={styles.details} onLayout={event => setDetailsHeight(event.nativeEvent.layout.height)}>
     <View style={styles.axis}>{ticks.map(index => <Text key={index} style={styles.axisText}>{day ? `${String(index).padStart(2, '0')}:00` : timeLabel(points[index].time, bucket)}</Text>)}</View>
     {comparisonLabel && previousPath ? <View style={styles.legend}>
-      <View style={[styles.legendSolid, { borderColor: lines[0]?.color }]} /><Text style={styles.legendText}>Today</Text>
+      <View style={[styles.legendSolid, { borderColor: lines[0]?.color }]} /><Text style={styles.legendText}>{text('Today', '今天')}</Text>
       <View style={styles.legendPrevious} /><Text style={styles.legendText}>{comparisonLabel}</Text>
     </View> : null}
     {canInspect ? <View style={styles.inspection}>
-      <Text accessibilityLiveRegion="polite" style={styles.inspectionText}>{selectedSummary || 'Tap the chart to inspect a time bucket'}</Text>
-      {selectedIndex !== null && previousPath && previousValues?.[selectedIndex] != null ? <Text style={styles.axisText}>{comparisonLabel}: {formatMetricValue(previousValues[selectedIndex], series[0].metric)}</Text> : null}
+      <Text accessibilityLiveRegion="polite" style={styles.inspectionText}>{selectedSummary || text('Tap the chart to inspect a time bucket', '轻点图表查看时段')}</Text>
+      {selectedIndex !== null && previousPath && previousValues?.[selectedIndex] != null ? <Text style={styles.axisText}>{comparisonLabel}: {formatMetricValue(previousValues[selectedIndex], series[0].metric, language)}</Text> : null}
     </View> : null}
     </View>
   </View>;
