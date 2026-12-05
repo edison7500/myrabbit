@@ -42,6 +42,7 @@ async function mountCard(t, {
   loadOverview = async () => ({ users: 20 }),
   loadPreviousOverview = async () => null,
   generate = async () => reports.previous,
+  providerConfig = config,
   language = 'en',
 } = {}) {
   const requests = [];
@@ -52,9 +53,21 @@ async function mountCard(t, {
     'lucide-react-native': { History: 'History', Sparkles: 'Sparkles' },
     '@/components/analytics-ui': { Surface: 'Surface', SectionHeading: 'SectionHeading' },
     '@/components/settings-table': { SettingsTable: 'SettingsTable' },
+    '@/api/custom/client': {
+      CustomAIError: class extends Error {},
+      generateCustomReport: (...args) => {
+        assert.equal(providerConfig.provider, 'custom');
+        requests.push(args);
+        return generate(...args);
+      },
+    },
     '@/api/ollama/client': {
       OllamaError: FixtureOllamaError,
-      generateOllamaReport: (...args) => { requests.push(args); return generate(...args); },
+      generateOllamaReport: (...args) => {
+        assert.equal(providerConfig.provider, 'ollama');
+        requests.push(args);
+        return generate(...args);
+      },
     },
     '@/api/openrouter/client': {
       OpenRouterError: class extends Error {},
@@ -62,7 +75,7 @@ async function mountCard(t, {
     },
     '@/api/rybbit/client': { getOverview: loadOverview, getPreviousOverview: loadPreviousOverview, getTraffic: async () => [] },
     '@/api/rybbit/breakdown': { getBreakdown: async () => ({ items: [] }) },
-    '@/storage/ai-report': { loadAiReportConfig: async () => config },
+    '@/storage/ai-report': { loadAiReportConfig: async () => providerConfig },
     '@/storage/ai-report-cache': { loadCachedAiReport: loadLegacy },
     '@/storage/ai-report-history': storage,
     '@/stores/language': { useLanguage: () => ({ language, text: (english, chinese) => language === 'zh-Hans' ? chinese : english }) },
@@ -125,6 +138,18 @@ test('restores the report for the same analysis scope regardless of the Dashboar
   }
   const newConnection = await mountCard(t, { storage: first.storage, connectionId: 'new-connection' });
   assert.doesNotMatch(newConnection.text(), /20 unique users/);
+});
+
+test('Custom generates reports using the configured model and shows the actual destination', async t => {
+  const providerConfig = { ...config, provider: 'custom', baseUrl: 'https://provider.example.test/v1', model: 'custom-model' };
+  const card = await mountCard(t, { providerConfig });
+  await card.press('Generate report');
+  assert.deepEqual(card.requests[0][0], providerConfig);
+  const [saved] = await card.savedReports();
+  assert.equal(saved.provider, 'custom');
+  assert.equal(saved.modelId, 'custom-model');
+  await act(async () => card.tree.root.findByProps({ testID: 'ai-report-model' }).props.onPress());
+  assert.match(card.text(), /Custom · custom-model.*Aggregate analytics are sent to provider\.example\.test/);
 });
 
 test('generation rechecks the analytics calendar at midnight and uses seven complete days for the prompt and saved period', async t => {

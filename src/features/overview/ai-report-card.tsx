@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { History, Sparkles } from 'lucide-react-native';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
+import { CustomAIError, generateCustomReport } from '@/api/custom/client';
 import { generateOllamaReport, OllamaError } from '@/api/ollama/client';
 import { generateOpenRouterReport, OpenRouterError } from '@/api/openrouter/client';
 import type { AnalyticsQueryContext } from '@/api/rybbit/analytics-context';
@@ -16,6 +17,7 @@ import { createThemedStyles } from '@/constants/themed-styles';
 import { layout, radii, spacing, typography } from '@/constants/theme';
 import { loadAiReportConfig } from '@/storage/ai-report';
 import { loadCachedAiReport, type CachedAiReport } from '@/storage/ai-report-cache';
+import type { AiReportProvider } from '@/storage/ai-report-config';
 import { getAiReportConfigRevision, subscribeAiReportConfig } from '@/storage/ai-report-config-changes';
 import { getAiReportHistoryRevision, listAiReportHistory, saveAiReport } from '@/storage/ai-report-history';
 import type { StoredAiReport } from '@/storage/ai-report-history-types';
@@ -33,7 +35,8 @@ type Props = {
   onOpenSettings: () => void;
 };
 
-type ReadyConnection = { status: 'ready'; name: 'Ollama' | 'OpenRouter'; destination: string | null; model: string; endpoint: string | null };
+const providerNames = { ollama: 'Ollama', openrouter: 'OpenRouter', custom: 'Custom' } satisfies Record<AiReportProvider, string>;
+type ReadyConnection = { status: 'ready'; provider: AiReportProvider; destination: string | null; model: string; endpoint: string | null };
 type Connection = { status: 'loading' | 'unconfigured' | 'unavailable' } | ReadyConnection;
 type ReportError = { text: string; httpStatus?: number };
 type ScopedReport = CachedAiReport & { scopeHash: string };
@@ -42,7 +45,7 @@ function reportScopeHash(context: AnalyticsQueryContext, connection: ReadyConnec
   const query = buildAnalyticsQuery(context.dateRange, context.timeZone);
   const filters = context.filters.map(({ parameter, type, value }) => JSON.stringify([parameter, type, value])).sort();
   const scope = [context.serverUrl, context.siteId, context.dateRange.preset, query.toString(), filters,
-    connection.name, connection.endpoint, connection.model, language];
+    providerNames[connection.provider], connection.endpoint, connection.model, language];
   return bytesToHex(sha256(utf8ToBytes(JSON.stringify(scope))));
 }
 
@@ -68,10 +71,9 @@ function ReportContent({ connectionId, context, onOpenSettings }: Props) {
         setConnection({ status: 'unconfigured' });
         return;
       }
-      const name = config.provider === 'openrouter' ? 'OpenRouter' : 'Ollama';
-      const endpoint = config.provider === 'ollama' ? config.baseUrl : null;
+      const endpoint = 'baseUrl' in config ? config.baseUrl : null;
       const destination = endpoint ? new URL(endpoint).host : null;
-      setConnection({ status: 'ready', name, destination, model: config.model, endpoint });
+      setConnection({ status: 'ready', provider: config.provider, destination, model: config.model, endpoint });
     }).catch(() => {
       if (active) setConnection({ status: 'unavailable' });
     });
@@ -170,9 +172,9 @@ function ReportActions({ connectionId, context, connection, locale, history, onS
       if (!isCurrent()) return;
       const messages = buildAiReportMessages({ ...input, evidence, language });
       setPhase('generating');
-      const response = await (config.provider === 'openrouter'
-        ? generateOpenRouterReport(config, messages, controller.signal)
-        : generateOllamaReport(config, messages, controller.signal));
+      const response = await (config.provider === 'custom' ? generateCustomReport(config, messages, controller.signal)
+        : config.provider === 'openrouter' ? generateOpenRouterReport(config, messages, controller.signal)
+          : generateOllamaReport(config, messages, controller.signal));
       if (!isCurrent()) return;
       const text = await prepareAiReportText(response, language);
       if (!isCurrent()) return;
@@ -202,7 +204,7 @@ function ReportActions({ connectionId, context, connection, locale, history, onS
       }
     } catch (issue) {
       if (isCurrent()) {
-        setError(issue instanceof OllamaError || issue instanceof OpenRouterError
+        setError(issue instanceof OllamaError || issue instanceof OpenRouterError || issue instanceof CustomAIError
           ? { text: issue.message, httpStatus: issue.httpStatus }
           : { text: issue instanceof ConnectionError ? issue.message : 'Could not generate a report. Try again.' });
       }
@@ -228,6 +230,7 @@ function ReportActions({ connectionId, context, connection, locale, history, onS
   const report = unsavedReport ?? cached ?? legacyReport;
   const generatedAt = report ? formatAiReportGeneratedAt(report.generatedAt, locale) : null;
   const destination = connection.destination ?? text('OpenRouter and its model provider', 'OpenRouter 及其模型提供商');
+  const providerName = connection.provider === 'custom' ? text('Custom', '自定义服务') : providerNames[connection.provider];
   const canCancel = phase === 'loading' || phase === 'generating';
   const canPress = canCancel || (phase === null && !restoring);
   return <>
@@ -244,7 +247,7 @@ function ReportActions({ connectionId, context, connection, locale, history, onS
       {phase ? <View style={styles.progress} accessibilityLiveRegion="polite">
         <ActivityIndicator color={colors.accent} />
         <Text style={styles.detail}>{phase === 'loading' ? text('Loading report analytics…', '正在加载报告分析数据…') :
-          phase === 'saving' ? text('Saving report…', '正在保存报告…') : text(`Generating with ${connection.name}…`, `正在使用 ${connection.name} 生成报告…`)}</Text>
+          phase === 'saving' ? text('Saving report…', '正在保存报告…') : text(`Generating with ${providerName}…`, `正在使用 ${providerName} 生成报告…`)}</Text>
       </View> : null}
       <View style={styles.footerRow}>
         {phase !== 'saving' ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canPress }}
@@ -252,7 +255,7 @@ function ReportActions({ connectionId, context, connection, locale, history, onS
           style={({ pressed }) => [styles.button, pressed && styles.pressed, !canPress && styles.disabled]}>
           <Text style={styles.buttonLabel}>{canCancel ? text('Cancel', '取消') : error && !unsavedReport ? text('Try again', '重试') : report ? text('Generate again', '重新生成') : text('Generate report', '生成报告')}</Text>
         </Pressable> : null}
-        <ReportModelInfo model={connection.model} provider={connection.name} destination={destination} />
+        <ReportModelInfo model={connection.model} provider={providerName} destination={destination} />
       </View>
     </View>
   </>;

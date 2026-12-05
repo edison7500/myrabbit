@@ -94,13 +94,26 @@ test('sends one bounded non-streaming completion to the selected OpenRouter mode
     assert.equal(request.credentials, 'omit');
     assert.equal(request.redirect, 'error');
     assert.deepEqual(JSON.parse(request.body), {
-      model: config.model, messages, stream: false, max_completion_tokens: 512,
+      model: config.model, messages, stream: false, max_completion_tokens: 1024, reasoning: { enabled: false },
     });
     return completion(' The site recorded 42 pageviews. ');
   });
 
   assert.equal(await client.generateOpenRouterReport(config, messages, signal()), 'The site recorded 42 pageviews.');
   assert.deepEqual(calls, [`${apiUrl}/chat/completions`]);
+});
+
+test('requests the saved OpenRouter thinking preference and output limit, then returns the final answer', async () => {
+  const model = 'deepseek/deepseek-v4.1-flash';
+  const outputTokenLimit = 2048;
+  const client = loadClient(async (_, request) => {
+    const body = JSON.parse(request.body);
+    assert.deepEqual(body.reasoning, { enabled: true });
+    assert.equal(body.max_completion_tokens, outputTokenLimit);
+    return completion('Unused fixture', { message: { role: 'assistant', content: 'Report.', reasoning: 'Internal trace' } });
+  });
+
+  assert.equal(await client.generateOpenRouterReport({ ...config, model, thinking: true, outputTokenLimit }, messages, signal()), 'Report.');
 });
 
 test('classifies HTTP failures without exposing upstream errors, retrying, or selecting another model', async () => {

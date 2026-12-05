@@ -23,7 +23,7 @@ MyRabbit brings your [Rybbit](https://rybbit.com/) website analytics to your pho
 ## Features
 
 - **Dashboard:** unique users, sessions, pageviews, pages per session, bounce rate, and session duration, with previous-period comparisons when available and selectable date ranges. Each card opens Metric Trends and takes you to its chart. All six charts are on the same scrollable page in Dashboard order.
-- **AI reports** use an Ollama or OpenRouter model to analyze the seven complete days ending yesterday. Generate a report on demand below the metrics. [AI report data (简体中文)](docs/ai-reports/README.md)
+- **AI reports** use Ollama, OpenRouter, or a custom OpenAI-compatible provider to analyze the seven complete days ending yesterday. Generate a report on demand below the metrics. [AI report data (简体中文)](docs/ai-reports/README.md)
 - **Metric chart layout:** In a short landscape window, the chart opened from the Dashboard fills the screen. Taller windows, including the unfolded iPhone Duo display, show the chart list. Each chart's fullscreen button opens it in the current window size with a native fade.
 - **iOS Home Screen widgets:** Small shows unique users; Medium shows users, pageviews, and bounce rate; Large shows all six metrics, the site, and the last successful update. Widgets follow the app’s reporting period up to seven days and show unfiltered totals for the selected site and analytics timezone.
 - **Traffic exploration:** visitor/pageview charts, referrers, content, technology, locations, events, and a weekly trends heatmap, with detailed rankings. Common browsers, operating systems, and referrers show matching [Devicon](https://devicon.dev/) brand artwork in previews and full lists. The artwork is bundled locally under the [Devicon MIT license](assets/icons/devicon/LICENSE), with Lucide icons for unmatched rows.
@@ -56,13 +56,18 @@ You need an existing Rybbit site with analytics data. MyRabbit does not create s
 
 ### AI reports
 
-Open **Settings → AI Provider**, then tap **Ollama** or **OpenRouter** to open its configuration page. Test the connection, choose a model, and save. Saving makes that provider active for reports. If both providers are saved, use **Use Saved Ollama Settings** or **Use Saved OpenRouter Settings** to reactivate either one.
+Open **Settings → AI Provider** and select **Ollama**, **OpenRouter**, or **Custom**. On the Ollama and OpenRouter pages, test the connection and choose a model before saving. On the Custom page, enter the URL, model, and any required API key, then test and save. Saving makes the provider active for reports. To reactivate a previously saved provider, open its page and tap **Use Saved … Settings**.
 
-To delete a provider's saved configuration, tap **Remove Ollama Settings** or **Remove OpenRouter Settings**, then confirm.
+Each provider's settings page has an **Output Token Limit** for new reports. It defaults to 1,024. Enter a positive whole number and save, or leave the field blank to use the default. The model provider can enforce its own limit and may count reasoning toward it.
+
+**Thinking Mode** is off by default. Change it on the provider's settings page and save to apply it to future reports. Support depends on the model and its endpoint. Some models always use reasoning.
+
+To delete a provider's saved configuration, open its page, tap **Remove … Settings**, and confirm.
 
 - **OpenRouter** uses an [OpenRouter API key](https://openrouter.ai/settings/keys). Select `openrouter/free` or another free model when it is available in the model list. Free routes are subject to [OpenRouter rate limits](https://openrouter.ai/docs/api-reference/limits). OpenRouter and its model provider receive the report prompt when you generate a report. See the [OpenRouter privacy policy](https://openrouter.ai/privacy).
 - **Ollama** uses a server address reachable from your device, such as `http://192.168.1.20:11434`, with a chat model installed. Ollama listens on loopback by default. Use its [local network settings](https://docs.ollama.com/faq#how-can-i-expose-ollama-on-my-network) for same-network access. Use a protected HTTPS endpoint with a trusted certificate for Android release builds. Enter a Bearer token if your HTTPS endpoint requires one. On iOS, allow local network access when prompted. In a web preview, the endpoint must allow the preview's origin in `OLLAMA_ORIGINS` or its CORS settings.
 - **Ollama Cloud** uses the native app, `https://ollama.com`, and an Ollama API key. The connection test checks the key before loading models. Cloud generation uses your account's usage credits. If a report shows HTTP 402, check [Ollama usage settings](https://ollama.com/settings).
+- **Custom** supports OpenAI-compatible chat completions. Enter the API base URL with any required path prefix (such as `https://ai.example.com/v1`), or enter the full `/chat/completions` URL. Enter the exact model ID. If the endpoint requires an API key, use HTTPS and paste the key by itself. **Test Connection** sends a short chat request using the chosen model and may use provider credits. Browser previews require CORS support from the endpoint.
 
 In **Dashboard**, tap **Generate report** below the metrics. Reports use the seven complete calendar days ending yesterday in the analytics timezone. MyRabbit sends the active provider aggregates and available evidence about peak traffic, referrers, pages, technology, and countries or regions. The report leads with the main finding and gives a follow-up check when the evidence supports one.
 
@@ -98,7 +103,7 @@ npm ci
 npm start
 ```
 
-On macOS, `npm start` opens the project on the **iPhone 18 Pro** simulator by default. To change the target, add `IOS_SIMULATOR="iPhone 17"` to your local `.env`, or set it to a UDID from `xcrun simctl list devices available`. Use `npm start -- --metro-only` to start Metro on its own.
+`npm start` starts Metro. On macOS, press `i` in the terminal to open the project on the **iPhone 18 Pro** simulator. To change the target, add `IOS_SIMULATOR="iPhone 17"` to your local `.env`, or set it to a UDID from `xcrun simctl list devices available`.
 
 ```sh
 npm run ios        # Local iOS build (macOS + Xcode)

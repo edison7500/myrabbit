@@ -1,23 +1,33 @@
+import { normalizeAiReportGenerationOptions, type AiReportGenerationOptions } from './ai-report-options';
+import { normalizeCustomAIConfig, type CustomAIConfig } from './custom-ai-config';
 import { normalizeOllamaConfig, type OllamaConfig } from './ollama-config';
 
-export type AiReportProvider = 'ollama' | 'openrouter';
-export type OpenRouterConfig = { model: string; apiKey: string };
+const aiReportProviders = ['ollama', 'openrouter', 'custom'] as const;
+export type AiReportProvider = typeof aiReportProviders[number];
+export type OpenRouterConfig = { model: string; apiKey: string } & AiReportGenerationOptions;
 export type AiReportConfig = ({ provider: 'ollama' } & OllamaConfig) |
-  ({ provider: 'openrouter' } & OpenRouterConfig);
+  ({ provider: 'openrouter' } & OpenRouterConfig) |
+  ({ provider: 'custom' } & CustomAIConfig);
 
 export type AiReportRecord = Readonly<{
-  version: 2;
+  version: 3;
   activeProvider: AiReportProvider | null;
   ollama: OllamaConfig | null;
   openrouter: OpenRouterConfig | null;
+  custom: CustomAIConfig | null;
 }>;
 
 export const emptyAiReportRecord: AiReportRecord = {
-  version: 2,
+  version: 3,
   activeProvider: null,
   ollama: null,
   openrouter: null,
+  custom: null,
 };
+
+export function isAiReportProvider(value: unknown): value is AiReportProvider {
+  return aiReportProviders.some(provider => value === provider);
+}
 
 export function normalizeOpenRouterKey(value: string): string {
   const apiKey = value.trim();
@@ -30,7 +40,7 @@ export function normalizeOpenRouterConfig(config: OpenRouterConfig): OpenRouterC
   const apiKey = normalizeOpenRouterKey(config.apiKey);
   const model = config.model.trim();
   if (!model) throw new Error('Select an OpenRouter model.');
-  return { apiKey, model };
+  return { apiKey, model, ...normalizeAiReportGenerationOptions(config) };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -45,12 +55,19 @@ function storedOllamaConfig(value: unknown): OllamaConfig {
   if (!isRecord(value) || typeof value.baseUrl !== 'string' || typeof value.model !== 'string' || typeof value.apiKey !== 'string') {
     throw invalidSettings();
   }
-  return normalizeOllamaConfig({ baseUrl: value.baseUrl, model: value.model, apiKey: value.apiKey });
+  return normalizeOllamaConfig({ baseUrl: value.baseUrl, model: value.model, apiKey: value.apiKey, ...normalizeAiReportGenerationOptions(value) });
 }
 
 function storedOpenRouterConfig(value: unknown): OpenRouterConfig {
   if (!isRecord(value) || typeof value.model !== 'string' || typeof value.apiKey !== 'string') throw invalidSettings();
-  return normalizeOpenRouterConfig({ model: value.model, apiKey: value.apiKey });
+  return normalizeOpenRouterConfig({ model: value.model, apiKey: value.apiKey, ...normalizeAiReportGenerationOptions(value) });
+}
+
+function storedCustomConfig(value: unknown): CustomAIConfig {
+  if (!isRecord(value) || typeof value.baseUrl !== 'string' || typeof value.model !== 'string' || typeof value.apiKey !== 'string') {
+    throw invalidSettings();
+  }
+  return normalizeCustomAIConfig({ baseUrl: value.baseUrl, model: value.model, apiKey: value.apiKey, ...normalizeAiReportGenerationOptions(value) });
 }
 
 export function parseAiReportRecord(stored: string | null): AiReportRecord {
@@ -61,15 +78,16 @@ export function parseAiReportRecord(stored: string | null): AiReportRecord {
     if (!Object.hasOwn(value, 'version')) {
       return { ...emptyAiReportRecord, activeProvider: 'ollama', ollama: storedOllamaConfig(value) };
     }
-    if (value.version !== 2) throw invalidSettings();
+    if (value.version !== 2 && value.version !== 3) throw invalidSettings();
 
     const activeProvider = value.activeProvider;
-    if (activeProvider !== null && activeProvider !== 'ollama' && activeProvider !== 'openrouter') throw invalidSettings();
+    if (activeProvider !== null && !isAiReportProvider(activeProvider)) throw invalidSettings();
     const record: AiReportRecord = {
-      version: 2,
+      version: 3,
       activeProvider,
       ollama: value.ollama === null ? null : storedOllamaConfig(value.ollama),
       openrouter: value.openrouter === null ? null : storedOpenRouterConfig(value.openrouter),
+      custom: value.version === 2 || value.custom === null ? null : storedCustomConfig(value.custom),
     };
     if (activeProvider && record[activeProvider] === null) throw invalidSettings();
     return record;
@@ -81,13 +99,19 @@ export function parseAiReportRecord(stored: string | null): AiReportRecord {
 export function getSavedAiReportConfig(record: AiReportRecord, provider = record.activeProvider): AiReportConfig | null {
   if (provider === 'ollama' && record.ollama) return { provider, ...record.ollama };
   if (provider === 'openrouter' && record.openrouter) return { provider, ...record.openrouter };
+  if (provider === 'custom' && record.custom) return { provider, ...record.custom };
   return null;
 }
 
 export function withSavedAiReportConfig(record: AiReportRecord, config: AiReportConfig): AiReportRecord {
-  return config.provider === 'ollama'
-    ? { ...record, ollama: normalizeOllamaConfig(config), activeProvider: 'ollama' }
-    : { ...record, openrouter: normalizeOpenRouterConfig(config), activeProvider: 'openrouter' };
+  switch (config.provider) {
+    case 'ollama':
+      return { ...record, ollama: normalizeOllamaConfig(config), activeProvider: 'ollama' };
+    case 'openrouter':
+      return { ...record, openrouter: normalizeOpenRouterConfig(config), activeProvider: 'openrouter' };
+    case 'custom':
+      return { ...record, custom: normalizeCustomAIConfig(config), activeProvider: 'custom' };
+  }
 }
 
 export function withActiveAiReportProvider(record: AiReportRecord, provider: AiReportProvider): AiReportRecord {

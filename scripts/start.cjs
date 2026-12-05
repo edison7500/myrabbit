@@ -40,7 +40,7 @@ function findSimulator(target) {
   return matches[0];
 }
 
-function setExpoSimulator(udid) {
+function setExpoSimulatorPreference() {
   // Expo SDK 57 exposes --ios as a boolean. Its iOS resolver accepts an explicit
   // UDID, so supply it in this CLI process while keeping Expo's normal launch flow.
   const expoRequire = createRequire(expoBin);
@@ -50,12 +50,20 @@ function setExpoSimulator(udid) {
   const resolveDevice = AppleDeviceManager.resolveAsync.bind(AppleDeviceManager);
   AppleDeviceManager.resolveAsync = (settings = {}) => {
     if (settings.shouldPrompt || settings.device?.udid) return resolveDevice(settings);
+    let udid;
+    try {
+      ({ udid } = findSimulator(readSimulatorPreference()));
+    } catch (error) {
+      const [reason] = error.message.split('\n');
+      console.warn(`Could not select the preferred iOS simulator. Using Expo's default. ${reason}`);
+      return resolveDevice(settings);
+    }
     return resolveDevice({ ...settings, device: { ...settings.device, udid } });
   };
 }
 
 const requestedArgs = process.argv.slice(2);
-let args = requestedArgs.filter((arg) => arg !== '--metro-only');
+const args = requestedArgs.filter((arg) => arg !== '--metro-only');
 const hasIos = args.some((arg) => iosFlags.includes(arg));
 const hasOtherPlatform = args.some((arg) => ['--android', '-a', '--web', '-w'].includes(arg));
 const isHelp = args.some((arg) => ['--help', '-h', '--version', '-v'].includes(arg));
@@ -66,15 +74,7 @@ if (
   !isHelp &&
   (hasIos || !hasOtherPlatform)
 ) {
-  try {
-    const simulator = findSimulator(readSimulatorPreference());
-    setExpoSimulator(simulator.udid);
-    if (!hasIos) args.push('--ios');
-  } catch (error) {
-    const [reason] = error.message.split('\n');
-    console.warn(`Could not select an iOS simulator. Starting Expo without opening iOS. ${reason}`);
-    args = args.filter((arg) => !iosFlags.includes(arg));
-  }
+  setExpoSimulatorPreference();
 }
 
 process.argv.splice(1, process.argv.length - 1, expoBin, 'start', ...args);

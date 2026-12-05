@@ -23,7 +23,7 @@ function updateRecord(update: (record: AiReportRecord) => AiReportRecord): Promi
     const current = await readRecord();
     const next = update(current);
     if (next === current) return;
-    if (next.ollama || next.openrouter) {
+    if (next.ollama || next.openrouter || next.custom) {
       await SecureStore.setItemAsync(storageKey, JSON.stringify(next), {
         keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       });

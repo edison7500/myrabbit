@@ -5,6 +5,7 @@ const createLoader = require('./load-source.cjs');
 const storageKey = 'myrabbit.ollama.v1';
 const ollama = { provider: 'ollama', baseUrl: 'https://ollama.example.test', model: 'local-model', apiKey: 'ollama-fixture-key' };
 const openrouter = { provider: 'openrouter', model: 'provider/remote-model', apiKey: 'openrouter-fixture-key' };
+const custom = { provider: 'custom', baseUrl: 'https://api.example.test/v1', model: 'custom-fixture-model', apiKey: 'custom-fixture-key' };
 
 function nativeStorage(initial = null, hooks = {}) {
   let stored = initial;
@@ -68,7 +69,8 @@ test('native storage reads old Ollama settings without mutation then preserves t
   assert.deepEqual(await api.loadAiReportConfig(), openrouter);
   assert.deepEqual(await api.loadAiReportConfig('ollama'), ollama);
   assert.deepEqual(JSON.parse(stored()), {
-    version: 2, activeProvider: 'openrouter', ollama: legacy, openrouter: { model: openrouter.model, apiKey: openrouter.apiKey },
+    version: 3, activeProvider: 'openrouter', ollama: legacy,
+    openrouter: { model: openrouter.model, apiKey: openrouter.apiKey }, custom: null,
   });
   await api.activateAiReportProvider('ollama');
   assert.deepEqual(await api.loadAiReportConfig(), ollama);
@@ -87,7 +89,72 @@ test('native storage reads old Ollama settings without mutation then preserves t
   assert.deepEqual(notifications, [1, 2, 3]);
 });
 
-test('overlapping native saves and activation serialize without losing either credential', async () => {
+test('native storage upgrades version 2 settings when saving a custom provider and preserves all credentials', async () => {
+  const { provider: ollamaProvider, ...ollamaConfig } = ollama;
+  const { provider: openRouterProvider, ...openRouterConfig } = openrouter;
+  const { provider: customProvider, ...customConfig } = custom;
+  const initial = JSON.stringify({ version: 2, activeProvider: openRouterProvider, ollama: ollamaConfig, openrouter: openRouterConfig });
+  const { api, calls, stored } = nativeStorage(initial);
+  assert.deepEqual(await api.loadAiReportConfig(), openrouter);
+  assert.equal(await api.loadAiReportConfig(customProvider), null);
+  assert.equal(stored(), initial);
+  assert.deepEqual(calls, []);
+
+  await api.saveAiReportConfig({ ...custom, model: ` ${custom.model} `, apiKey: ` ${custom.apiKey} ` });
+  assert.deepEqual(await api.loadAiReportConfig(), custom);
+  assert.deepEqual(JSON.parse(stored()), {
+    version: 3, activeProvider: customProvider, ollama: ollamaConfig, openrouter: openRouterConfig, custom: customConfig,
+  });
+  await api.activateAiReportProvider(ollamaProvider);
+  assert.deepEqual(await api.loadAiReportConfig(), ollama);
+  await api.activateAiReportProvider(customProvider);
+  await api.clearAiReportConfig(ollamaProvider);
+  await api.clearAiReportConfig(openRouterProvider);
+  assert.deepEqual(await api.loadAiReportConfig(), custom);
+  assert.equal(JSON.parse(stored()).custom.apiKey, custom.apiKey);
+  await api.clearAiReportConfig(customProvider);
+  assert.deepEqual(await api.loadAiReportProviderStatus(), { activeProvider: null });
+  assert.equal(stored(), null);
+  assert.deepEqual(calls.at(-1), ['delete']);
+});
+
+test('native storage keeps generation options independently for each provider', async () => {
+  const { api, stored } = nativeStorage();
+  const ollamaOptions = { ...ollama, outputTokenLimit: 512 };
+  const openRouterOptions = { ...openrouter, thinking: true, outputTokenLimit: 2048 };
+  const customOptions = { ...custom, thinking: true, outputTokenLimit: 4096 };
+  await api.saveAiReportConfig(ollamaOptions);
+  await api.saveAiReportConfig(openRouterOptions);
+  await api.saveAiReportConfig(customOptions);
+
+  const restored = nativeStorage(stored()).api;
+  assert.deepEqual(await restored.loadAiReportConfig(), customOptions);
+  assert.deepEqual(await restored.loadAiReportConfig('ollama'), ollamaOptions);
+  assert.deepEqual(await restored.loadAiReportConfig('openrouter'), openRouterOptions);
+
+  await restored.saveAiReportConfig({ ...custom, thinking: false, outputTokenLimit: 1024 });
+  assert.deepEqual(await restored.loadAiReportConfig(), custom);
+  assert.deepEqual(await restored.loadAiReportConfig('openrouter'), openRouterOptions);
+});
+
+test('invalid stored output limits fall back to the default without losing provider settings', async () => {
+  const { provider, ...customConfig } = custom;
+  const { getAiReportOutputTokenLimit } = createLoader()('src/storage/ai-report-options.ts');
+  for (const outputTokenLimit of [null, '2048', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    const initial = JSON.stringify({
+      version: 3, activeProvider: provider, ollama: null, openrouter: null,
+      custom: { ...customConfig, outputTokenLimit },
+    });
+    const { api, calls, stored } = nativeStorage(initial);
+    const restored = await api.loadAiReportConfig();
+    assert.deepEqual(restored, custom);
+    assert.equal(getAiReportOutputTokenLimit(restored.outputTokenLimit), 1024);
+    assert.equal(stored(), initial);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('overlapping native saves and activation serialize without losing provider credentials', async () => {
   let releaseWrite;
   let onWriteStarted;
   const pausedWrite = new Promise(resolve => { releaseWrite = resolve; });
@@ -102,6 +169,7 @@ test('overlapping native saves and activation serialize without losing either cr
   });
   const first = api.saveAiReportConfig(ollama);
   const second = api.saveAiReportConfig(openrouter);
+  const third = api.saveAiReportConfig(custom);
   const activate = api.activateAiReportProvider('ollama');
   const activeConfig = api.loadAiReportConfig();
   try {
@@ -110,10 +178,11 @@ test('overlapping native saves and activation serialize without losing either cr
   } finally {
     releaseWrite();
   }
-  await Promise.all([first, second, activate]);
+  await Promise.all([first, second, third, activate]);
   assert.deepEqual(await activeConfig, ollama);
   assert.deepEqual(await api.loadAiReportConfig('openrouter'), openrouter);
-  assert.deepEqual(calls, [['save', 'ollama'], ['save', 'openrouter'], ['save', 'ollama']]);
+  assert.deepEqual(await api.loadAiReportConfig('custom'), custom);
+  assert.deepEqual(calls, [['save', 'ollama'], ['save', 'openrouter'], ['save', 'custom'], ['save', 'ollama']]);
 });
 
 test('failed native writes and removals preserve saved credentials and do not publish a revision', async () => {
@@ -145,7 +214,8 @@ test('failed native writes and removals preserve saved credentials and do not pu
 
 test('invalid or future-version native records do not expose secrets or overwrite existing bytes', async () => {
   for (const record of ['corrupt payload with a key', '{"version":99,"apiKey":"private"}',
-    '{"version":2,"activeProvider":"openrouter","ollama":null,"openrouter":null}']) {
+    '{"version":2,"activeProvider":"openrouter","ollama":null,"openrouter":null}',
+    '{"version":3,"activeProvider":"custom","ollama":null,"openrouter":null,"custom":{"baseUrl":"https://valid.example.test","apiKey":"private"}}']) {
     const { api, changes, calls, stored } = nativeStorage(record);
     const expected = { message: 'The saved AI report settings are invalid.' };
     await assert.rejects(api.loadAiReportConfig(), expected);
@@ -166,6 +236,9 @@ test('web uses independent memory-only provider configs and a fresh module start
   assert.equal(getAiReportConfigRevision(), 0);
   await api.saveAiReportConfig(ollama);
   await api.saveAiReportConfig(openrouter);
+  const customOptions = { ...custom, thinking: true, outputTokenLimit: 4096 };
+  await api.saveAiReportConfig(customOptions);
+  assert.deepEqual(await api.loadAiReportConfig(), customOptions);
 
   const copy = await api.loadAiReportConfig('ollama');
   copy.apiKey = 'changed-after-load';
@@ -174,9 +247,11 @@ test('web uses independent memory-only provider configs and a fresh module start
   await api.clearAiReportConfig('ollama');
   assert.deepEqual(await api.loadAiReportProviderStatus(), { activeProvider: null });
   assert.deepEqual(await api.loadAiReportConfig('openrouter'), openrouter);
-  assert.equal(getAiReportConfigRevision(), 4);
+  assert.deepEqual(await api.loadAiReportConfig('custom'), customOptions);
+  assert.equal(getAiReportConfigRevision(), 5);
 
   const freshApi = createLoader()('src/storage/ai-report.web.ts');
   assert.deepEqual(await freshApi.loadAiReportProviderStatus(), { activeProvider: null });
   assert.equal(await freshApi.loadAiReportConfig('openrouter'), null);
+  assert.equal(await freshApi.loadAiReportConfig('custom'), null);
 });

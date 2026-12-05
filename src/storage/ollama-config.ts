@@ -1,7 +1,8 @@
+import { normalizeAiReportGenerationOptions, type AiReportGenerationOptions } from './ai-report-options';
 import { normalizeServerUrl } from './connection-config';
 
 export const OLLAMA_CLOUD_ORIGIN = 'https://ollama.com';
-export type OllamaConfig = { baseUrl: string; model: string; apiKey: string };
+export type OllamaConfig = { baseUrl: string; model: string; apiKey: string } & AiReportGenerationOptions;
 
 export function isOllamaCloudUrl(input: string): boolean {
   try {
@@ -34,5 +35,5 @@ export function normalizeOllamaConfig(input: OllamaConfig): OllamaConfig {
   const connection = normalizeOllamaConnection(input);
   const model = input.model.trim();
   if (!model) throw new Error('Select an Ollama model.');
-  return { ...connection, model };
+  return { ...connection, model, ...normalizeAiReportGenerationOptions(input) };
 }

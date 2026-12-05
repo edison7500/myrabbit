@@ -1,5 +1,6 @@
 import { fetch } from 'expo/fetch';
 import type { AiReportMessage } from '@/api/ai/messages';
+import { getAiReportOutputTokenLimit } from '@/storage/ai-report-options';
 import {
   isOllamaCloudUrl,
   normalizeOllamaConfig,
@@ -13,7 +14,6 @@ type OllamaPath = '/api/balance' | '/api/tags' | '/api/chat';
 
 const MODEL_LIST_TIMEOUT_MS = 10_000;
 const REPORT_TIMEOUT_MS = 120_000;
-const REPORT_TOKEN_LIMIT = 512;
 
 const errorMessages = {
   'cloud-key-required': 'Enter an Ollama Cloud API key from ollama.com/settings/keys.',
@@ -152,8 +152,8 @@ export async function generateOllamaReport(
     model: connection.model,
     messages,
     stream: false,
-    think: false,
-    options: { num_predict: REPORT_TOKEN_LIMIT },
+    think: connection.thinking === true,
+    options: { num_predict: getAiReportOutputTokenLimit(connection.outputTokenLimit) },
   }));
   if (!isRecord(result) || typeof result.done !== 'boolean' || !isRecord(result.message) ||
       result.message.role !== 'assistant' || typeof result.message.content !== 'string') {

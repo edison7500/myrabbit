@@ -164,7 +164,7 @@ test('the Settings tab registers Theme, Language, and each AI provider as stack 
   assert.equal(tree.root.findByType('TabStack').props.title, 'Settings');
   assert.deepEqual(tree.root.findAllByType('StackScreen').map(({ props }) => [props.name, props.options?.title]), [
     ['index', undefined], ['theme', 'Theme'], ['language', 'Language'], ['ai-provider/index', 'AI Provider'],
-    ['ai-provider/ollama', 'Ollama'], ['ai-provider/openrouter', 'OpenRouter'],
+    ['ai-provider/ollama', 'Ollama'], ['ai-provider/openrouter', 'OpenRouter'], ['ai-provider/custom', 'Custom'],
   ]);
   await act(async () => tree.unmount());
 });

@@ -1,6 +1,6 @@
 import { isValidAnalyticsTimeZone } from '@/api/rybbit/analytics-context';
 import { analyticsDatePresets, type AnalyticsDateRange } from '@/api/rybbit/date-range';
-import type { AiReportProvider } from './ai-report-config';
+import { isAiReportProvider, type AiReportProvider } from './ai-report-config';
 
 export type AiReportScope = { connectionId: string; siteId: string };
 
@@ -49,7 +49,7 @@ export function parseAiReportEntry(value: unknown): AiReportEntry | null {
   if (!isNonemptyString(scopeHash) || !isRangePreset(rangePreset) ||
       typeof timeZone !== 'string' || !isValidAnalyticsTimeZone(timeZone) ||
       !isTimestamp(snapshotAtMs) || !isTimestamp(generatedAt) || !isNonemptyString(modelId) || !isNonemptyString(text) ||
-      (provider !== 'ollama' && provider !== 'openrouter') || typeof promptVersion !== 'number' ||
+      !isAiReportProvider(provider) || typeof promptVersion !== 'number' ||
       !Number.isSafeInteger(promptVersion) || promptVersion < 1 ||
       (periodStartMs !== null && !isTimestamp(periodStartMs)) || (periodEndMs !== null && !isTimestamp(periodEndMs)) ||
       (periodStartMs !== null && periodEndMs !== null && periodStartMs > periodEndMs)) return null;

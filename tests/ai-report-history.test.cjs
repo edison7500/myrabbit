@@ -29,6 +29,10 @@ function sqliteFixture(t, hooks = {}) {
   t.after(() => sqlite.close());
   const calls = { opens: 0, closes: 0, commits: 0, rollbacks: 0 };
   const statements = {
+    async execAsync(query) {
+      await hooks.beforeSchema?.(query);
+      sqlite.exec(query);
+    },
     async runAsync(query, ...values) {
       await hooks.beforeRun?.(query);
       const result = sqlite.prepare(query).run(...values);
@@ -38,13 +42,12 @@ function sqliteFixture(t, hooks = {}) {
     async getAllAsync(query, ...values) {
       return sqlite.prepare(query).all(...values);
     },
+    async getFirstAsync(query, ...values) {
+      return sqlite.prepare(query).get(...values) ?? null;
+    },
   };
   const database = {
     ...statements,
-    async execAsync(query) {
-      await hooks.beforeSchema?.();
-      sqlite.exec(query);
-    },
     async closeAsync() { calls.closes++; },
     async withExclusiveTransactionAsync(action) {
       sqlite.exec('BEGIN IMMEDIATE');
@@ -86,7 +89,46 @@ test('SQLite binds report data, appends separate entries and keeps the newest th
   assert.equal((await api.listAiReportHistory(alternateSite))[0].text, 'Other site');
   assert.equal((await api.listAiReportHistory(alternateConnection))[0].text, 'Other connection');
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM ai_report_history').get().count, 5);
-  assert.equal(calls.commits, 7);
+  assert.equal(calls.commits, 8);
+});
+
+test('SQLite migrates existing history for custom reports and preserves IDs after failed migration and retry', async t => {
+  let failMigration = true;
+  const { api, load, sqlite, calls } = sqliteFixture(t, {
+    beforeSchema(query) {
+      if (failMigration && query.includes('CREATE INDEX')) throw new Error('Migration failed');
+    },
+  });
+  sqlite.exec(`
+    CREATE TABLE ai_report_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, connection_id TEXT NOT NULL, site_id TEXT NOT NULL,
+      scope_hash TEXT NOT NULL, range_preset TEXT NOT NULL, period_start_ms INTEGER, period_end_ms INTEGER,
+      time_zone TEXT NOT NULL, snapshot_at_ms INTEGER NOT NULL, generated_at_ms INTEGER NOT NULL,
+      provider TEXT NOT NULL CHECK (provider IN ('ollama', 'openrouter')), model_id TEXT NOT NULL,
+      prompt_version INTEGER NOT NULL, text TEXT NOT NULL
+    );
+    CREATE INDEX ai_report_history_scope_recency
+      ON ai_report_history (connection_id, site_id, generated_at_ms DESC, id DESC);
+  `);
+  const insertLegacy = sqlite.prepare('INSERT INTO ai_report_history VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const { connectionId, siteId, scopeHash, rangePreset, periodStartMs, periodEndMs, timeZone, snapshotAtMs,
+    generatedAt, provider, modelId, promptVersion, text } = baseReport;
+  insertLegacy.run(1, connectionId, siteId, scopeHash, rangePreset, periodStartMs, periodEndMs, timeZone, snapshotAtMs,
+    generatedAt, provider, modelId, promptVersion, text);
+  insertLegacy.run(8, connectionId, siteId, scopeHash, rangePreset, periodStartMs, periodEndMs, timeZone, snapshotAtMs,
+    generatedAt, 'ollama', 'local-model', promptVersion, text);
+  sqlite.exec('DELETE FROM ai_report_history WHERE id = 8');
+
+  await assert.rejects(api.listAiReportHistory(scope), /Migration failed/);
+  assert.equal(calls.rollbacks, 1);
+  assert.equal(sqlite.prepare('PRAGMA user_version').get().user_version, 0);
+  assert.equal(sqlite.prepare('SELECT provider FROM ai_report_history WHERE id = 1').get().provider, 'openrouter');
+  failMigration = false;
+  assert.deepEqual(await api.listAiReportHistory(scope), [{ ...baseReport, id: 1 }]);
+  const customReport = makeReport('A report from the custom provider', { provider: 'custom', modelId: 'custom-model' });
+  const saved = await api.saveAiReport(customReport);
+  assert.deepEqual(saved, [{ ...customReport, id: 9 }, { ...baseReport, id: 1 }]);
+  assert.deepEqual(await load().listAiReportHistory(scope), saved);
 });
 
 test('native failed initialization is retryable and failed pruning rolls back the insert', async t => {

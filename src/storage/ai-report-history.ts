@@ -13,9 +13,9 @@ import {
 export type { AiReportEntry, AiReportScope, StoredAiReport } from './ai-report-history-types';
 
 const databaseName = 'myrabbit.ai-report-history.v1.db';
-const schema = `
-  PRAGMA journal_mode = WAL;
-  CREATE TABLE IF NOT EXISTS ai_report_history (
+const databaseVersion = 1;
+const createHistoryTable = `
+  CREATE TABLE ai_report_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     connection_id TEXT NOT NULL,
     site_id TEXT NOT NULL,
@@ -26,13 +26,28 @@ const schema = `
     time_zone TEXT NOT NULL,
     snapshot_at_ms INTEGER NOT NULL,
     generated_at_ms INTEGER NOT NULL,
-    provider TEXT NOT NULL CHECK (provider IN ('ollama', 'openrouter')),
+    provider TEXT NOT NULL CHECK (provider IN ('ollama', 'openrouter', 'custom')),
     model_id TEXT NOT NULL,
     prompt_version INTEGER NOT NULL,
     text TEXT NOT NULL
   );
-  CREATE INDEX IF NOT EXISTS ai_report_history_scope_recency
+`;
+const createHistoryIndex = `
+  CREATE INDEX ai_report_history_scope_recency
     ON ai_report_history (connection_id, site_id, generated_at_ms DESC, id DESC);
+`;
+
+const migrateLegacyHistory = `
+  INSERT INTO ai_report_history (
+    id, connection_id, site_id, scope_hash, range_preset, period_start_ms, period_end_ms, time_zone,
+    snapshot_at_ms, generated_at_ms, provider, model_id, prompt_version, text
+  )
+  SELECT id, connection_id, site_id, scope_hash, range_preset, period_start_ms, period_end_ms, time_zone,
+    snapshot_at_ms, generated_at_ms, provider, model_id, prompt_version, text
+  FROM ai_report_history_legacy;
+  DELETE FROM sqlite_sequence WHERE name = 'ai_report_history';
+  UPDATE sqlite_sequence SET name = 'ai_report_history' WHERE name = 'ai_report_history_legacy';
+  DROP TABLE ai_report_history_legacy;
 `;
 
 const listRecent = `
@@ -63,11 +78,30 @@ let pendingMutation = Promise.resolve();
 let revision = 0;
 let needsClear = false;
 
+async function initializeHistoryDatabase(database: SQLiteDatabase): Promise<void> {
+  await database.execAsync('PRAGMA journal_mode = WAL');
+  const version = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  if (version?.user_version === databaseVersion) return;
+  if (version?.user_version !== 0) throw new Error('Unsupported AI report history database version.');
+
+  await database.withExclusiveTransactionAsync(async transaction => {
+    const legacy = await transaction.getFirstAsync(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'ai_report_history'",
+    );
+    if (legacy) await transaction.execAsync('ALTER TABLE ai_report_history RENAME TO ai_report_history_legacy');
+    await transaction.execAsync(createHistoryTable);
+    // Keep report IDs and the previous sequence so deleted IDs cannot be reused.
+    if (legacy) await transaction.execAsync(migrateLegacyHistory);
+    await transaction.execAsync(createHistoryIndex);
+    await transaction.execAsync(`PRAGMA user_version = ${databaseVersion}`);
+  });
+}
+
 async function openHistoryDatabase(): Promise<SQLiteDatabase> {
   const { openDatabaseAsync } = await import('expo-sqlite');
   const database = await openDatabaseAsync(databaseName);
   try {
-    await database.execAsync(schema);
+    await initializeHistoryDatabase(database);
     return database;
   } catch (error) {
     await database.closeAsync().catch(() => {});

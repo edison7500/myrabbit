@@ -156,11 +156,23 @@ test('generates one bounded non-streaming report using only the supplied message
     assert.equal(request.credentials, 'omit');
     assert.equal(request.redirect, 'error');
     assert.deepEqual(JSON.parse(request.body), {
-      model: 'qwen3:8b', messages: reportMessages, stream: false, think: false, options: { num_predict: 512 },
+      model: 'qwen3:8b', messages: reportMessages, stream: false, think: false, options: { num_predict: 1024 },
     });
     return chatResponse(' Pageviews totalled 42. ');
   });
   assert.equal(await client.generateOllamaReport(httpsConfig, reportMessages, signal()), 'Pageviews totalled 42.');
+});
+
+test('requests the saved Ollama thinking preference and output limit, then returns the final answer', async () => {
+  const outputTokenLimit = 2048;
+  const client = loadClient(async (_, request) => {
+    const body = JSON.parse(request.body);
+    assert.equal(body.think, true);
+    assert.equal(body.options.num_predict, outputTokenLimit);
+    return Response.json({ done: true, message: { role: 'assistant', content: 'Report.', thinking: 'Internal trace' } });
+  });
+
+  assert.equal(await client.generateOllamaReport({ ...httpsConfig, thinking: true, outputTokenLimit }, reportMessages, signal()), 'Report.');
 });
 
 test('ignores upstream error text and distinguishes actionable failures', async () => {

@@ -1,6 +1,6 @@
 # AI 分析使用的数据
 
-在仪表盘点击 **生成报告** 或 **重新生成** 时，MyRabbit 会向当前站点的 Rybbit 服务器查询汇总数据，再将整理后的提示词发给配置的 Ollama 或 OpenRouter。
+在仪表盘点击 **生成报告** 或 **重新生成** 时，MyRabbit 会向当前站点的 Rybbit 服务器查询汇总数据，再将整理后的提示词发给配置的 Ollama、OpenRouter 或自定义 OpenAI 兼容服务。
 
 ## 分析周期
 

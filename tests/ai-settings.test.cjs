@@ -14,17 +14,17 @@ const { emptyAiReportRecord, getSavedAiReportConfig, withSavedAiReportConfig, wi
 const savedConfig = { provider: 'ollama', baseUrl: 'https://ollama.example.test', apiKey: 'old-token', model: 'old-model' };
 const savedOpenRouter = { provider: 'openrouter', apiKey: 'router-token', model: 'openrouter/free' };
 
-async function settings(t, { initial = null, other = null, read, readStatus, list, listOpenRouter, save } = {}) {
-  const requests = [], openRouterRequests = [];
+async function settings(t, { initial = null, other = null, read, readStatus, list, listOpenRouter, testCustom, save } = {}) {
+  const requests = [], openRouterRequests = [], customRequests = [];
   const removalPrompts = [];
   let stored = [other, initial].filter(Boolean).reduce(withSavedAiReportConfig, emptyAiReportRecord);
   let page = initial?.provider ?? 'ollama';
   let focused = true;
   const Picker = Object.assign(({ children, ...props }) => React.createElement('Picker', props, children), { Item: 'PickerItem' });
   const load = createLoader({
-    '@expo/ui': { Host: 'Host', Picker },
+    '@expo/ui': { Host: 'Host', Picker, Switch: 'Switch' },
     'expo-router': { useFocusEffect: effect => React.useEffect(() => focused ? effect() : undefined, [effect, focused]) },
-    'lucide-react-native': { Cloud: 'Cloud', Server: 'Server', Sparkles: 'Sparkles' },
+    'lucide-react-native': { Cloud: 'Cloud', Plug: 'Plug', Server: 'Server', Sparkles: 'Sparkles' },
     'react-native': {
       View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ActivityIndicator: 'Progress', StyleSheet: { create: value => value },
       Alert: { alert: (...args) => { removalPrompts.push(args); } },
@@ -33,6 +33,13 @@ async function settings(t, { initial = null, other = null, read, readStatus, lis
     '@/components/screen': { Screen: 'Screen' },
     '@/components/settings-table': { SettingsTable: 'SettingsTable' },
     '@/stores/theme': { useTheme: () => ({ colors: lightColors, scheme: 'light' }) },
+    '@/api/custom/client': {
+      CustomAIError: class extends Error {},
+      async testCustomConnection(config, signal) {
+        customRequests.push({ config, signal });
+        await testCustom?.(config, signal);
+      },
+    },
     '@/api/ollama/client': {
       OllamaError,
       async listOllamaModels(connection, signal) {
@@ -61,9 +68,11 @@ async function settings(t, { initial = null, other = null, read, readStatus, lis
     notifyAiReportConfigChanged();
   }
   const { AiSettings, AiProvidersScreen, AiProviderSettingsScreen } = load('src/features/settings/ai-settings.tsx');
+  const { default: CustomSettingsRoute } = load('src/app/(tabs)/settings/ai-provider/custom.tsx');
   function screen(location) {
     if (location === 'settings') return React.createElement(AiSettings);
     if (location === 'providers') return React.createElement(AiProvidersScreen);
+    if (location === 'custom') return React.createElement(CustomSettingsRoute);
     return React.createElement(AiProviderSettingsScreen, { provider: location });
   }
   async function mount(location) {
@@ -76,13 +85,15 @@ async function settings(t, { initial = null, other = null, read, readStatus, lis
   const button = label => tree.root.findAllByType('Pressable').find(node => [node.findByType('Text').props.children].flat().join('') === label);
   const input = label => tree.root.findAllByType('TextInput').find(node => node.props.accessibilityLabel === label);
   const picker = (id = 'ollama-model-picker') => tree.root.findAllByType('Picker').find(node => node.props.testID === id);
+  const thinkingSwitch = () => tree.root.findByType('Switch');
   return {
-    button, input, requests, openRouterRequests, picker, removalPrompts,
+    button, input, requests, openRouterRequests, customRequests, picker, removalPrompts, thinkingSwitch,
     stored: (provider = 'ollama') => getSavedAiReportConfig(stored, provider),
     active: () => stored.activeProvider,
     text: () => tree.root.findAllByType('Text').map(node => [node.props.children].flat().join('')).join('\n'),
     alert: () => tree.root.findAllByType('Text').find(node => node.props.accessibilityRole === 'alert')?.props.children,
     async edit(label, value) { await act(async () => input(label).props.onChangeText(value)); },
+    async changeThinking(value) { await act(async () => thinkingSwitch().props.onValueChange(value)); },
     async press(label) { await act(async () => { void button(label).props.onPress(); }); },
     async respondToRemoval(action) {
       const [, , buttons, options] = removalPrompts.at(-1);
@@ -290,6 +301,69 @@ test('leaving a provider cancels model discovery and the next screen loads only 
   assert.equal(view.active(), 'ollama');
 });
 
+test('thinking defaults off and a saved provider can change it without re-testing its connection', async t => {
+  const view = await settings(t, { initial: savedOpenRouter, other: savedConfig });
+  const save = 'Save OpenRouter Settings';
+  assert.equal(view.thinkingSwitch().props.label, 'Thinking Mode');
+  assert.equal(view.thinkingSwitch().props.value, false);
+  assert.equal(view.button(save).props.disabled, true);
+
+  await view.changeThinking(true);
+  assert.equal(view.button(save).props.disabled, false);
+  await view.press(save);
+  assert.deepEqual(view.stored('openrouter'), { ...savedOpenRouter, thinking: true });
+  await view.navigate('ollama');
+  assert.equal(view.thinkingSwitch().props.value, false);
+  await view.navigate('openrouter');
+  assert.equal(view.thinkingSwitch().props.value, true);
+
+  await view.changeThinking(false);
+  await view.press(save);
+  assert.deepEqual(view.stored('openrouter'), savedOpenRouter);
+  await view.edit('OpenRouter API key (required)', '');
+  await view.changeThinking(true);
+  assert.equal(view.button(save).props.disabled, true);
+  await view.press(save);
+  assert.deepEqual(view.stored('openrouter'), savedOpenRouter);
+  assert.equal(view.openRouterRequests.length, 0);
+});
+
+test('the report output token limit defaults per provider, validates before saving, and can be reset', async t => {
+  const view = await settings(t, { initial: savedOpenRouter, other: savedConfig });
+  const label = 'Output Token Limit';
+  const save = 'Save OpenRouter Settings';
+  assert.equal(view.input(label).props.value, '1024');
+  await view.edit(label, '4096');
+  assert.equal(view.button(save).props.disabled, false);
+  await view.press(save);
+  assert.deepEqual(view.stored('openrouter'), { ...savedOpenRouter, outputTokenLimit: 4096 });
+  await view.navigate('ollama');
+  assert.equal(view.input(label).props.value, '1024');
+  await view.navigate('openrouter');
+  assert.equal(view.input(label).props.value, '4096');
+
+  for (const invalid of ['0', '-1', '1.5', '1e3', '9007199254740992']) {
+    await view.edit(label, invalid);
+    assert.equal(view.alert(), 'Enter a positive whole number.');
+    assert.equal(view.button(save).props.disabled, true);
+    await view.press(save);
+    assert.equal(view.stored('openrouter').outputTokenLimit, 4096);
+  }
+
+  await view.edit(label, '');
+  assert.equal(view.button(save).props.disabled, false);
+  await view.press(save);
+  assert.deepEqual(view.stored('openrouter'), savedOpenRouter);
+  assert.equal(view.input(label).props.value, '1024');
+  assert.equal(view.openRouterRequests.length, 0);
+
+  await view.edit('OpenRouter API key (required)', 'untested-key');
+  await view.edit(label, '2048');
+  assert.equal(view.button(save).props.disabled, true);
+  await view.press(save);
+  assert.deepEqual(view.stored('openrouter'), savedOpenRouter);
+});
+
 test('saved providers activate explicitly and can be removed independently', async t => {
   const view = await settings(t, { initial: savedConfig, other: savedOpenRouter });
   await view.navigate('openrouter');
@@ -329,6 +403,7 @@ test('Settings shows one linked AI Provider row and both navigation levels updat
   assert.deepEqual(providers.rows().map(({ label, href, selected }) => ({ label, href, selected })), [
     { label: 'Ollama', href: '/(tabs)/settings/ai-provider/ollama', selected: true },
     { label: 'OpenRouter', href: '/(tabs)/settings/ai-provider/openrouter', selected: false },
+    { label: 'Custom', href: '/(tabs)/settings/ai-provider/custom', selected: false },
   ]);
 
   await view.navigate('openrouter');
@@ -336,15 +411,58 @@ test('Settings shows one linked AI Provider row and both navigation levels updat
   await view.press('Test Connection');
   await view.press('Save OpenRouter Settings');
   assert.equal(home.rows()[0].value, 'OpenRouter');
-  assert.deepEqual(providers.rows().map(row => row.selected), [false, true]);
+  assert.deepEqual(providers.rows().map(row => row.selected), [false, true, false]);
   assert.equal(providers.rows()[1].value, 'Active');
 
   await view.press('Remove OpenRouter Settings');
   await view.respondToRemoval('destructive');
   assert.equal(home.rows()[0].value, 'Not configured');
-  assert.deepEqual(providers.rows().map(row => row.selected), [false, false]);
+  assert.deepEqual(providers.rows().map(row => row.selected), [false, false, false]);
   assert.equal(view.requests.length, 0);
   assert.equal(view.openRouterRequests.length, 1);
+});
+
+test('Custom settings test the exact model and invalidate verification when the draft changes', async t => {
+  let resolveFirstTest;
+  const view = await settings(t, { initial: savedConfig, testCustom() {
+    if (view.customRequests.length === 1) return new Promise(resolve => { resolveFirstTest = resolve; });
+  } });
+  const key = 'API key (optional)';
+  const save = 'Save Custom Settings';
+  const baseUrl = 'https://provider.example.test/v1';
+  await view.navigate('custom');
+  assert.ok(view.input(key).props.secureTextEntry);
+  assert.equal(view.button(save).props.disabled, true);
+  await view.edit('API URL', baseUrl);
+  await view.edit(key, 'fixture-key');
+  await view.edit('Model', 'first-model');
+  await view.changeThinking(true);
+  await view.edit('Output Token Limit', '0');
+  await view.press('Test Connection');
+  assert.deepEqual(view.customRequests[0].config, { baseUrl, apiKey: 'fixture-key', model: 'first-model' });
+  await view.edit('Model', ' second-model ');
+  assert.equal(view.customRequests[0].signal.aborted, true);
+  await act(async () => resolveFirstTest());
+  assert.equal(view.button(save).props.disabled, true);
+  await view.press('Test Connection');
+  assert.equal(view.customRequests[1].config.model, 'second-model');
+  assert.match(view.text(), /The model responded successfully/);
+  assert.equal(view.picker('custom-model-picker'), undefined);
+  assert.equal(view.button(save).props.disabled, true);
+  await view.edit('Output Token Limit', '2048');
+  await view.press(save);
+  assert.deepEqual(view.stored('custom'), {
+    provider: 'custom', baseUrl, apiKey: 'fixture-key', model: 'second-model', thinking: true, outputTokenLimit: 2048,
+  });
+  assert.deepEqual(view.stored(), savedConfig);
+  assert.equal(view.active(), 'custom');
+  const home = await view.mountTable('settings');
+  assert.equal(home.rows()[0].value, 'Custom');
+
+  await view.edit('API URL', 'https://other.example.test/v1');
+  assert.equal(view.input(key).props.value, '');
+  assert.equal(view.button(save).props.disabled, true);
+  assert.equal(view.stored('custom').baseUrl, baseUrl);
 });
 
 test('AI Provider status reports loading and an unavailable record without breaking its navigation row', async t => {

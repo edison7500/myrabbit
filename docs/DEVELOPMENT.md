@@ -15,8 +15,8 @@ npm ci
 npm start
 ```
 
-- `npm start` — start Metro and open iPhone 18 Pro on macOS. Set `IOS_SIMULATOR` in `.env` to an exact simulator name or UDID to select a different device.
-- `npm start -- --metro-only` — start Metro for an existing build or a physical device.
+- `npm start` — start Metro. On macOS, press `i` to open iPhone 18 Pro. Set `IOS_SIMULATOR` in `.env` to an exact simulator name or UDID to select a different device.
+- `npm start -- --ios` — start Metro and open the simulator immediately.
 - `npm run ios` — open with an iOS simulator (requires macOS and Xcode).
 - `npm run ios:release` — select an iOS device and build/install Release with the JS bundle embedded; Metro is not started.
 - `npm run android` — open with an Android emulator (requires Android SDK).
