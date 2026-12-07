@@ -7,19 +7,19 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const site = { id: '1', name: 'Example', domain: 'example.test', organization: 'Org' };
 const serverUrl = 'https://analytics.test';
+const config = { mode: 'self-host', baseUrl: serverUrl, apiKey: 'private-key' };
 
 async function session({ saved = true, restoreSite = site, widgetFailure = false, restoredRange = { preset: 'today' } } = {}) {
   const contexts = []; const ranges = []; let current;
+  const storage = createLoader()('src/storage/connection.web.ts');
+  if (saved) await storage.saveConnection(config);
   const load = createLoader({
     '@/storage/date-range': { loadDateRange: async () => restoredRange, saveDateRange: async () => {} },
     '@/api/rybbit/client': { getSites: async () => [site] },
-    '@/storage/connection': {
-      loadConnection: async () => saved ? { baseUrl: serverUrl, apiKey: 'private-key' } : null,
-      clearConnection: async () => {},
-    },
+    '@/storage/connection': storage,
     '@/storage/selected-site': {
-      restoreSelectedSite: async () => restoreSite,
-      saveSelectedSite: async () => {}, clearSelectedSite: async () => {},
+      restoreSiteStorage: async () => {}, loadSelectedSite: async () => restoreSite,
+      saveSelectedSite: async () => {}, removeSiteCatalog: async () => {},
     },
     '@/features/widgets/widget-sync': widgetFailure ? createLoader({ '@/api/rybbit/client': {}, './native-widget': { widgetBridge: {
       setContext: () => { throw new Error('Shared container unavailable'); }, writeSnapshot: () => {},
@@ -38,12 +38,12 @@ async function session({ saved = true, restoreSite = site, widgetFailure = false
 test('restored site, site changes and timezone changes select the matching widget context', async () => {
   const view = await session();
   assert.equal(view.current.ready, true);
-  assert.deepEqual(view.contexts, [[serverUrl, site, view.current.timeZone]]);
+  assert.deepEqual(view.contexts, [[serverUrl, site, view.current.timeZone, view.current.connectionId]]);
   const nextSite = { ...site, id: '2', domain: 'second.test' };
   await act(async () => view.current.selectSite(nextSite));
-  assert.deepEqual(view.contexts.at(-1), [serverUrl, nextSite, view.current.timeZone]);
+  assert.deepEqual(view.contexts.at(-1), [serverUrl, nextSite, view.current.timeZone, view.current.connectionId]);
   await act(async () => view.current.selectTimeZone('Asia/Hong_Kong'));
-  assert.deepEqual(view.contexts.at(-1), [serverUrl, nextSite, 'Asia/Hong_Kong']);
+  assert.deepEqual(view.contexts.at(-1), [serverUrl, nextSite, 'Asia/Hong_Kong', view.current.connectionId]);
   assert.doesNotMatch(JSON.stringify(view.contexts), /private-key/);
   await view.unmount();
 });
@@ -56,7 +56,7 @@ test('startup restores the widget period and date changes can refresh without Da
   const dateRange = { preset: 'last-30-days' };
   await act(async () => view.current.selectDateRange(dateRange));
   assert.deepEqual(view.ranges.at(-1), [dateRange, {
-    context: { serverUrl, siteId: site.id, dateRange, timeZone: view.current.timeZone, filters: [] }, site,
+    context: { connectionId: view.current.connectionId, serverUrl, siteId: site.id, dateRange, timeZone: view.current.timeZone, filters: [] }, site,
   }]);
   assert.deepEqual(view.current.dateRange, dateRange);
 
@@ -77,19 +77,21 @@ test('missing local connection or missing restored site invalidates cached widge
 
 test('replacing credentials on the same URL and removing a connection clear widget context', async () => {
   const view = await session();
-  await act(async () => view.current.connected(serverUrl));
-  assert.deepEqual(view.contexts.at(-1), [null, null, view.current.timeZone]);
+  const previousId = view.current.connectionId;
+  await act(async () => view.current.saveConnection({ ...config, apiKey: 'new-key' }, previousId));
+  assert.notEqual(view.current.connectionId, previousId);
+  assert.deepEqual(view.contexts.at(-1), [serverUrl, null, view.current.timeZone, view.current.connectionId]);
   assert.equal(view.current.site, null);
   await act(async () => view.current.selectSite(site));
-  await act(async () => view.current.disconnect());
+  await act(async () => view.current.removeConnection(view.current.connectionId));
   assert.equal(view.current.serverUrl, null);
-  assert.deepEqual(view.contexts.at(-1), [null, null, view.current.timeZone]);
+  assert.deepEqual(view.contexts.at(-1), [null, null, view.current.timeZone, null]);
   await view.unmount();
 });
 
 test('failed widget invalidation does not block a local disconnect', async () => {
   const view = await session({ widgetFailure: true });
-  await act(async () => view.current.disconnect());
+  await act(async () => view.current.removeConnection(view.current.connectionId));
   assert.equal(view.current.serverUrl, null);
   assert.equal(view.current.site, null);
   await view.unmount();

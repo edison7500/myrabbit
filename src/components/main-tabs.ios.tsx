@@ -33,8 +33,8 @@ export function MainTabs() {
     </NativeTabs.Trigger>
     <NativeTabs.Trigger name="settings" contentStyle={{ backgroundColor: colors.background }}>
       <NativeTabs.Trigger.Icon renderingMode="template" src={{
-        default: require('../../assets/icons/tabs/settings-2.png'),
-        selected: require('../../assets/icons/tabs/settings-2-selected.png'),
+        default: require('../../assets/icons/tabs/settings.png'),
+        selected: require('../../assets/icons/tabs/settings-selected.png'),
       }} />
       <NativeTabs.Trigger.Label>{text('Settings', '设置')}</NativeTabs.Trigger.Label>
     </NativeTabs.Trigger>

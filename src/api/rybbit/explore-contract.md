@@ -100,7 +100,7 @@ Web 分页规则：累加返回页的原始行数，达到最后一页 `totalCou
 - Pages 可以适配长文本布局，但原始 pathname 必须保留用于键、可访问性和未来筛选。Browsers 的 `Chrome`、`Mobile Chrome` 等不合并。
 - Country 展示采用 `new Intl.DisplayNames(['en'], { type: 'region' })`，传入大写代码；原始 value 不改。不同运行时 ICU 名称可能有展示差异，先保留代码并在对照时记录，不能改变分组。
 - Web 点击行会切换该 parameter + 原始 value 的 equals filter。MyRabbit 已为来源和浏览器预览/完整列表接入此交互：不同维度组合，同一维度替换，再次点击同一值取消；其他维度暂不提供点击筛选。过滤值使用原始 value，不能使用展示名称。筛选条件在 Dashboard、Explore 和详情共享，页面显示可移除的条件标签；切换站点或连接时清空，不持久化。
-- Web 浏览器展开查询 `browser_version`，并附加 browser equals 筛选。MVP 可不做展开；不要预留假数据或不可用按钮。
+- 浏览器和操作系统行展开时分别查询 `browser_version` 和 `operating_system_version`，保留当前日期、时区和筛选，并附加父行原始值的 equals 筛选。技术预览和完整榜单按 Rybbit 网页版的请求范围加载前 10 项，显示服务端提供的版本名称和会话数，以第一条版本数据缩放条形图。收起或离开分类时取消未完成的请求。
 
 来源：[StandardSection][section]、[Row][row]、[展开表格默认排序][dialog]、[Countries][countries]、[名称转换][labels]。
 

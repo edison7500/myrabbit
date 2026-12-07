@@ -1,6 +1,6 @@
 import { useTheme } from '@/stores/theme';
 import { useLanguage } from '@/stores/language';
-import { ChartNoAxesCombined, Compass, Radio, Settings2 } from 'lucide-react-native';
+import { ChartNoAxesCombined, Compass, Radio, Settings } from 'lucide-react-native';
 import { Tabs } from 'expo-router';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -45,7 +45,7 @@ export function MainTabs() {
       <Tabs.Screen name="overview" options={{ title: text('Dashboard', '概览'), tabBarIcon: ({ color, size, focused }) => <ChartNoAxesCombined color={color} size={size} strokeWidth={focused ? 2.2 : 1.8} accessible={false} /> }} />
       <Tabs.Screen name="realtime" options={{ title: text('Realtime', '实时'), tabBarIcon: ({ color, size, focused }) => <Radio color={color} size={size} strokeWidth={focused ? 2.2 : 1.8} accessible={false} /> }} />
       <Tabs.Screen name="explore" options={{ title: text('Explore', '探索'), tabBarIcon: ({ color, size, focused }) => <Compass color={color} size={size} strokeWidth={focused ? 2.2 : 1.8} accessible={false} /> }} />
-      <Tabs.Screen name="settings" options={{ title: text('Settings', '设置'), tabBarIcon: ({ color, size, focused }) => <Settings2 color={color} size={size} strokeWidth={focused ? 2.2 : 1.8} accessible={false} /> }} />
+      <Tabs.Screen name="settings" options={{ title: text('Settings', '设置'), tabBarIcon: ({ color, size, focused }) => <Settings color={color} size={size} strokeWidth={focused ? 2.2 : 1.8} accessible={false} /> }} />
     </Tabs>
   );
 }

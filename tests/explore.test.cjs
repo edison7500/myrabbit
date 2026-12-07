@@ -41,6 +41,35 @@ test('analytics context rejects invalid timezones before a request can be built'
   assert.throws(() => buildAnalyticsContextQuery({ ...baseContext, timeZone: 'Not/A_Zone' }), /valid analytics timezone/);
 });
 
+test('requests and analytics keys distinguish profiles on the same server', async () => {
+  const activeId = 'a'.repeat(32);
+  const previousId = 'b'.repeat(32);
+  const config = { mode: 'self-host', baseUrl: baseContext.serverUrl, apiKey: 'fixture', connectionId: activeId };
+  const previous = { ...baseContext, connectionId: previousId };
+  const current = { ...baseContext, connectionId: activeId };
+  const scoped = createLoader({ '@/storage/connection': { loadConnection: async () => config } });
+  const { getOverview, getSites } = scoped('src/api/rybbit/client.ts');
+  const { getBreakdown } = scoped('src/api/rybbit/breakdown.ts');
+  const { getWeeklyTrend } = scoped('src/api/rybbit/explore-charts.ts');
+  const { getRealtimeSessions } = scoped('src/api/rybbit/realtime.ts');
+  const signal = new AbortController().signal;
+  const requests = [];
+  global.fetch = async (url, options) => {
+    requests.push([url, options.headers.Authorization]);
+    return response([]);
+  };
+
+  assert.notEqual(analyticsQueryIdentity(previous, 'overview'), analyticsQueryIdentity(current, 'overview'));
+  await assert.rejects(getSites(signal, previousId), /connection changed/);
+  await assert.rejects(getOverview(previous, signal), /connection changed/);
+  await assert.rejects(getBreakdown({ context: previous, dimension: 'country' }, signal), /connection changed/);
+  await assert.rejects(getWeeklyTrend(previous, signal), /connection changed/);
+  await assert.rejects(getRealtimeSessions(config.baseUrl, previous.siteId, signal, previousId), /connection changed/);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(await getSites(signal, activeId), []);
+  assert.deepEqual(requests, [[`${config.baseUrl}/api/organizations`, 'Bearer fixture']]);
+});
+
 test('breakdown sends the shared context and returns a validated next page', async () => {
   const config = { mode: 'self-host', baseUrl: baseContext.serverUrl, apiKey: 'secret' };
   const breakdown = createLoader({ '@/storage/connection': { loadConnection: async () => config } })('src/api/rybbit/breakdown.ts');

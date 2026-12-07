@@ -1,5 +1,5 @@
 # Application state
 
-`session.tsx` owns startup restoration plus the active site and date range shared by Dashboard, Explore, and analytics detail screens. The selected site identifier is persisted separately by `src/storage/selected-site.ts`; the date range is persisted by `src/storage/date-range.ts` and restored before startup is ready. The date preference survives site switches and connection replacement/removal. Widget links still explicitly select Today.
+`session.tsx` restores saved connection metadata and the active site from local storage before startup is ready. It coordinates catalog synchronization and per-connection site selection with `src/storage/selected-site.ts`. Dashboard, Explore, and analytics detail screens share the active connection, site, and date range. The date preference is kept across site and connection changes. Widget links still explicitly select Today.
 
 API keys must never enter the shared application store. Native credentials remain in SecureStore, while web credentials remain memory-only.

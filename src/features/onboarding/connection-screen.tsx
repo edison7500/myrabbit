@@ -12,22 +12,27 @@ import { ConnectionTestGate } from './connection-test';
 import { Screen } from '@/components/screen';
 import { radii } from '@/constants/theme';
 import { localizeError } from '@/localization/errors';
-import { CLOUD_URL, loadConnection, saveConnection, type HostingMode } from '@/storage/connection';
+import { CLOUD_URL, loadConnection, type HostingMode } from '@/storage/connection';
 import { useLanguage } from '@/stores/language';
 
 export default function ConnectionScreen() {
+  const { connectionId } = useLocalSearchParams<{ connectionId?: string }>();
+  const replaceId = typeof connectionId === 'string' ? connectionId : undefined;
+  return <ConnectionForm key={replaceId ?? 'add'} replaceId={replaceId} />;
+}
+
+function ConnectionForm({ replaceId }: { replaceId?: string }) {
   const { language, text } = useLanguage();
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   const router = useRouter();
-  const { connected, serverUrl } = useSession();
-  const { action } = useLocalSearchParams<{ action?: string }>();
-  const adding = action === 'add';
-  const [mode, setMode] = useState<HostingMode>('cloud');
-  const [selfHostUrl, setSelfHostUrl] = useState('');
+  const { connections, saveConnection } = useSession();
+  const profile = connections.find(connection => connection.connectionId === replaceId);
+  const [mode, setMode] = useState<HostingMode>(profile?.mode ?? 'cloud');
+  const [selfHostUrl, setSelfHostUrl] = useState(profile?.mode === 'self-host' ? profile.baseUrl : '');
   const [keys, setKeys] = useState({ cloud: '', 'self-host': '' });
   const [showKey, setShowKey] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!!replaceId);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [testing, setTesting] = useState(false);
@@ -45,18 +50,21 @@ export default function ConnectionScreen() {
   useEffect(() => {
     let active = true;
     mounted.current = true;
-    loadConnection().then((config) => {
-      if (!active || !config || adding) return;
-      setMode(config.mode);
-      if (config.mode === 'self-host') setSelfHostUrl(config.baseUrl);
-      setKeys((current) => ({ ...current, [config.mode]: config.apiKey }));
-    }).catch(() => {
-      if (active) setError('Could not load your saved configuration. Please enter it again.');
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
+    if (replaceId) {
+      loadConnection(replaceId).then((config) => {
+        if (!active) return;
+        if (!config) throw new Error('Missing saved configuration.');
+        setMode(config.mode);
+        if (config.mode === 'self-host') setSelfHostUrl(config.baseUrl);
+        setKeys((current) => ({ ...current, [config.mode]: config.apiKey }));
+      }).catch(() => {
+        if (active) setError('Could not load your saved configuration. Please enter it again.');
+      }).finally(() => {
+        if (active) setLoading(false);
+      });
+    }
     return () => { active = false; mounted.current = false; gate.invalidate(); };
-  }, [adding, gate]);
+  }, [replaceId, gate]);
 
   function clearFeedback() {
     gate.invalidate();
@@ -92,8 +100,7 @@ export default function ConnectionScreen() {
     savingRef.current = true;
     setSaving(true);
     try {
-      const config = await gate.save({ mode, baseUrl, apiKey }, saveConnection);
-      await connected(config.baseUrl);
+      await gate.save({ mode, baseUrl, apiKey }, config => saveConnection(config, replaceId));
       if (!mounted.current) return;
       setShowKey(false);
       router.dismissTo('/');
@@ -108,10 +115,6 @@ export default function ConnectionScreen() {
   return (
     <Screen navigationHeader title={text('Connect to Rybbit', '连接到 Rybbit')}
       description={text('Your analytics, on your own terms. Choose where your Rybbit lives.', '选择你使用的 Rybbit 服务。')}>
-      {adding && serverUrl ? <Text style={styles.note}>{text(
-        'MyRabbit currently saves one connection. Saving this connection will replace the saved connection on this device.',
-        'MyRabbit 目前只能保存一个连接。保存此连接将替换此设备上已保存的连接。',
-      )}</Text> : null}
       <View style={styles.card}>
         <Host matchContents={{ vertical: true }} colorScheme={scheme} seedColor={colors.accent} style={{ width: '100%' }}>
           <Row alignment="center" spacing={12}>

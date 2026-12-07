@@ -1,8 +1,10 @@
 # Storage
 
-The active connection configuration is stored as one versioned record in Expo SecureStore on iOS and Android. Its API key is never written to ordinary metadata storage. Web previews keep the configuration in memory only and clear it on refresh. The connection screen restores the saved configuration for editing; saving does not validate credentials against the server.
+On iOS and Android, AsyncStorage stores the connection list and active connection ID. Each connection has an independent Expo SecureStore entry for its API credentials. An existing single connection is imported into the list with its SecureStore entry and identity. Web previews keep the connection list, credentials, site lists, and site selections in memory and clear them on refresh. New and edited connections require a successful connection test before saving.
 
-`clearConnection` removes the saved URL/key from native SecureStore or web memory. Session disconnection first clears the saved site selection, then the connection, and only then clears active state. If either storage operation fails, the active connection is retained and the UI offers retry; a credential-removal failure after selection cleanup may leave no persisted site selection, so startup rediscovery is used. No server request is made.
+On native, `myrabbit.sites.db` stores site catalogs under the connection ID and sites under the pair of connection ID and site ID. Each connection can select one site. Existing selections are imported with their site metadata. Successful discovery updates a catalog atomically. A failed refresh preserves the previous catalog and selection, and a successful empty response is cached.
+
+Removing a connection clears its local catalog, selection, and connection entry. SecureStore removals that fail are queued for retry on subsequent storage access. Remaining connections keep their credentials and selections. Removal performs no server request.
 
 Appearance is non-sensitive and uses its own AsyncStorage key, `myrabbit.appearance.v1`, on native and web. Only `auto`, `light`, or `dark` is accepted; missing or invalid values default to `auto`. This preference survives connection removal. Browser credential storage remains memory-only.
 

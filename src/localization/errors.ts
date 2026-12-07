@@ -17,6 +17,8 @@ const translations: Readonly<Record<string, string>> = {
   'Could not load your saved configuration. Please enter it again.': '无法加载已保存的配置，请重新输入。',
   'Could not save your configuration. Please try again.': '无法保存配置，请重试。',
   'Could not remove the saved connection from this device. Please try again.': '无法从此设备移除已保存的连接，请重试。',
+  'Could not switch connections. Please try again.': '无法切换连接，请重试。',
+  'This saved connection is no longer available.': '此连接已不可用。',
   'Configure your Rybbit connection first.': '请先配置 Rybbit 连接。',
   'The connection changed. Try again.': '连接已更改，请重试。',
   'The analytics connection changed. Try again.': '分析服务连接已更改，请重试。',

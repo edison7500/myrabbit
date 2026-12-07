@@ -1,6 +1,6 @@
 # Native tab templates
 
-These transparent PNG templates are exported from the named `ChartNoAxesCombined`, `Radio`, `Compass`, and `Settings2` icons in `lucide-react-native` 1.41.0, under the included ISC license.
+These transparent PNG templates are exported from the named `ChartNoAxesCombined`, `Radio`, `Compass`, and `Settings` icons in `lucide-react-native` 1.41.0, under the included ISC license.
 
 UIKit tab items require image sources; Expo Router does not accept arbitrary React Native SVG components as native tab icons. Other UI continues to use named imports from `lucide-react-native`.
 

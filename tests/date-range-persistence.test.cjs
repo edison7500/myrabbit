@@ -37,14 +37,16 @@ function storageLoader(store, mocks = {}) {
   });
 }
 
-async function session(store, { loadConnection = async () => config } = {}) {
+async function session(store, { loadConnection } = {}) {
   let current;
+  const storage = createLoader()('src/storage/connection.web.ts');
+  await storage.saveConnection(config);
   const load = storageLoader(store, {
     '@/api/rybbit/client': { getSites: async () => [site] },
-    '@/storage/connection': { loadConnection, clearConnection: async () => {} },
+    '@/storage/connection': { ...storage, loadConnection: loadConnection ?? storage.loadConnection },
     '@/storage/selected-site': {
-      restoreSelectedSite: async () => site,
-      saveSelectedSite: async () => {}, clearSelectedSite: async () => {},
+      restoreSiteStorage: async () => {}, loadSelectedSite: async () => site,
+      saveSelectedSite: async () => {}, removeSiteCatalog: async () => {},
     },
     '@/features/widgets/widget-sync': { setWidgetContext() {}, setWidgetDateRange() {} },
   });
@@ -112,9 +114,9 @@ test('date selection survives provider recreation, site changes, reconnect and l
   assert.deepEqual(next.current.analyticsContext.dateRange, range);
   await act(async () => next.current.selectSite({ ...site, id: '2' }));
   assert.deepEqual(next.current.dateRange, range);
-  await act(async () => next.current.connected(config.baseUrl));
+  await act(async () => next.current.saveConnection(config, next.current.connectionId));
   assert.deepEqual(next.current.dateRange, range);
-  await act(async () => next.current.disconnect());
+  await act(async () => next.current.removeConnection(next.current.connectionId));
   assert.equal(next.current.analyticsContext, null);
   assert.deepEqual(next.current.dateRange, range);
   assert.deepEqual(JSON.parse(store.values.get(key)), range);

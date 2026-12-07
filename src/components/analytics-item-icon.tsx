@@ -10,11 +10,62 @@ import { SvgXml } from 'react-native-svg';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
 
+import { browserLogos } from '../../assets/icons/browser-logos/logos';
 import { devicon } from '../../assets/icons/devicon/logos';
 
 export type AnalyticsIconKind = 'browser' | 'device_type' | 'operating_system' | 'dimensions' | 'referrer';
 type AnalyticsIconMatch = readonly [Icon: LucideIcon, logo?: string];
+type AnalyticsIconRule = readonly [pattern: RegExp, match: AnalyticsIconMatch];
 const iconSize = 17;
+
+// Match browser variants with their own artwork before the broader browser families.
+const browserIcons: readonly AnalyticsIconRule[] = [
+  [/\b(?:edge|edg|edga|edgios|edgw)\b/u, [Globe, browserLogos.edge]],
+  [/\b(?:ie|msie|internet explorer|ie ?mobile)\b/u, [Orbit, browserLogos.internetExplorer]],
+  [/\bsamsung ?(?:internet|browser)\b/u, [Orbit, browserLogos.samsungInternet]],
+  [/\b(?:duck ?duck ?go|ddg)\b/u, [Search, browserLogos.duckDuckGo]],
+  [/\b(?:gsa|google search(?: app)?)\b/u, [Search, devicon.google]],
+  [/\bandroid (?:browser|(?:system )?web ?view)\b/u, [Bot, devicon.android]],
+  [/\b(?:uc ?browser|uc ?web|uc mini)\b/u, [AppWindow, browserLogos.ucBrowser]],
+  [/\bbrave\b/u, [Shield, browserLogos.brave]],
+  [/\bvivaldi\b/u, [AppWindow, browserLogos.vivaldi]],
+  [/\byandex(?:browser)?\b/u, [AppWindow, browserLogos.yandex]],
+  [/^(?:mobile )?arc\b/u, [AppWindow, browserLogos.arc]],
+  [/\b(?:wechat|micromessenger)\b/u, [MessagesSquare, browserLogos.weChat]],
+  [/\btor\b/u, [Shield, browserLogos.tor]],
+  [/\bopera ?gx\b/u, [Circle, browserLogos.operaGx]],
+  [/\b(?:opera|opr)\b/u, [Circle, devicon.opera]],
+  [/\b(?:firefox (?:focus|klar)|klar)\b/u, [Flame, browserLogos.firefoxFocus]],
+  [/\b(?:chrome|crios)\b/u, [CircleDot, devicon.chrome]],
+  [/\b(?:firefox|fxios)\b/u, [Flame, devicon.firefox]],
+  [/\bsafari\b/u, [Compass, devicon.safari]],
+  [/\bchromium\b/u, [CircleDot, browserLogos.chromium]],
+  [/\bwebkit\b/u, [Compass, browserLogos.webkit]],
+];
+
+const operatingSystemIcons: readonly AnalyticsIconRule[] = [
+  [/\bwindows\b/u, [Grid2X2, devicon.windows]],
+  [/\b(?:mac ?os|os x|macintosh)\b/u, [Laptop, devicon.apple]],
+  [/\b(?:ios|ipados|visionos)\b/u, [Smartphone, devicon.apple]],
+  [/\bwatchos\b/u, [Watch, devicon.apple]],
+  [/\btvos\b/u, [Tv, devicon.apple]],
+  [/\bandroid\b/u, [Bot, devicon.android]],
+  [/\b(?:chrome ?os|cr ?os)\b/u, [AppWindow, devicon.chrome]],
+  [/\bchromium ?os\b/u, [AppWindow, browserLogos.chromium]],
+  [/\bubuntu\b/u, [Terminal, devicon.ubuntu]],
+  [/\bdebian\b/u, [Terminal, devicon.debian]],
+  [/\bfedora\b/u, [Terminal, devicon.fedora]],
+  [/\bcent ?os\b/u, [Terminal, devicon.centOs]],
+  [/\b(?:red ?hat|rhel)\b/u, [Terminal, devicon.redHat]],
+  [/\barch(?: ?linux)?\b/u, [Terminal, devicon.archLinux]],
+  [/\bgentoo\b/u, [Terminal, devicon.gentoo]],
+  [/\b(?:open ?suse|suse)\b/u, [Terminal, devicon.openSuse]],
+  [/\b(?:raspbian|raspberry pi os)\b/u, [Terminal, devicon.raspberryPi]],
+  [/\b(?:linux mint|mint)\b/u, [Terminal, devicon.linuxMint]],
+  [/\bnix ?os\b/u, [Terminal, devicon.nixOs]],
+  [/\brocky linux\b/u, [Terminal, devicon.rockyLinux]],
+  [/\blinux\b/u, [Terminal, devicon.linux]],
+];
 
 const referrerDomains: readonly [Icon: LucideIcon, domains: readonly string[], logo?: string][] = [
   [Code2, ['github.com'], devicon.github],
@@ -50,18 +101,13 @@ function referrerIcon(value: string): AnalyticsIconMatch {
 export function getAnalyticsItemIcon(kind: AnalyticsIconKind, value: string): AnalyticsIconMatch {
   if (kind === 'referrer') return referrerIcon(value);
   if (kind === 'dimensions') return [ScanLine];
-  const name = value.trim().toLowerCase().replace(/[._-]+/gu, ' ').replace(/([a-z])(?=\d)/gu, '$1 ');
+  const name = value.toLowerCase()
+    .replace(/[._-]+/gu, ' ')
+    .replace(/([a-z])(?=\d)/gu, '$1 ')
+    .replace(/\s+/gu, ' ')
+    .trim();
   if (kind === 'browser') {
-    if (/\b(?:ie|msie|internet explorer|iemobile|samsung internet)\b/u.test(name)) return [Orbit];
-    if (/\b(?:edge|edg|edga|edgios)\b/u.test(name)) return [Globe];
-    if (/\bbrave\b/u.test(name)) return [Shield];
-    if (/\bopera\b/u.test(name)) return [Circle, devicon.opera];
-    if (/\b(?:chrome|crios)\b/u.test(name)) return [CircleDot, devicon.chrome];
-    if (/\b(?:firefox|fxios)\b/u.test(name)) return [Flame, devicon.firefox];
-    if (/\bsafari\b/u.test(name)) return [Compass, devicon.safari];
-    if (/\bchromium\b/u.test(name)) return [CircleDot];
-    if (/\bwebkit\b/u.test(name)) return [Compass];
-    return [AppWindow];
+    return browserIcons.find(([pattern]) => pattern.test(name))?.[1] ?? [AppWindow];
   }
   if (kind === 'device_type') {
     if (/\b(?:tablet|ipad)\b/u.test(name)) return [Tablet];
@@ -73,13 +119,7 @@ export function getAnalyticsItemIcon(kind: AnalyticsIconKind, value: string): An
     if (/\b(?:bot|crawler)\b/u.test(name)) return [Bot];
     return [MonitorSmartphone];
   }
-  if (/\bwindows\b/u.test(name)) return [Grid2X2, devicon.windows];
-  if (/\b(?:macos|mac os|os x)\b/u.test(name)) return [Laptop, devicon.apple];
-  if (/\b(?:ios|ipados)\b/u.test(name)) return [Smartphone, devicon.apple];
-  if (/\bandroid\b/u.test(name)) return [Bot, devicon.android];
-  if (/\b(?:chrome os|chromeos|chromium os)\b/u.test(name)) return [AppWindow];
-  if (/\b(?:linux|ubuntu|debian|fedora|centos|red hat|arch|gentoo|opensuse|suse|mint)\b/u.test(name)) return [Terminal, devicon.linux];
-  return [Cpu];
+  return operatingSystemIcons.find(([pattern]) => pattern.test(name))?.[1] ?? [Cpu];
 }
 
 function BrandLogo({ logo, color, fallback }: { logo: string; color: string; fallback: ReactElement }) {

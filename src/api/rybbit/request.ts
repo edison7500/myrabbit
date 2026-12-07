@@ -12,10 +12,12 @@ const messages: Record<ConnectionErrorCode, string> = {
   unknown: 'Unknown connection error. Please try again.',
 };
 export class ConnectionError extends Error {
-  constructor(public code: ConnectionErrorCode) { super(messages[code]); this.name = 'ConnectionError'; }
+  constructor(public code: ConnectionErrorCode, public status?: number) { super(messages[code]); this.name = 'ConnectionError'; }
 }
 
-export async function request(config: ConnectionConfig, path: string, signal: AbortSignal, timeoutMs = 20000): Promise<unknown> {
+type WriteRequest = { method: 'POST'; body: Record<string, unknown> } | { method: 'DELETE' };
+
+export async function request(config: ConnectionConfig, path: string, signal: AbortSignal, timeoutMs = 20000, write?: WriteRequest): Promise<unknown> {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal.addEventListener('abort', cancel);
@@ -23,13 +25,20 @@ export async function request(config: ConnectionConfig, path: string, signal: Ab
   const timeout = setTimeout(cancel, timeoutMs);
   try {
     if (signal.aborted) throw new Error('Cancelled');
-    const response = await fetch(`${config.baseUrl}/api${path}`, {
-      headers: { Authorization: `Bearer ${config.apiKey}`, Accept: 'application/json' },
-      credentials: 'omit', signal: controller.signal,
-    });
+    const headers: Record<string, string> = { Authorization: `Bearer ${config.apiKey}`, Accept: 'application/json' };
+    const options: RequestInit = { headers, credentials: 'omit', signal: controller.signal };
+    if (write) {
+      options.method = write.method;
+      options.redirect = 'error';
+      if (write.method === 'POST') {
+        headers['Content-Type'] = 'application/json';
+        options.body = JSON.stringify(write.body);
+      }
+    }
+    const response = await fetch(`${config.baseUrl}/api${path}`, options);
     if (response.status === 401) throw new ConnectionError('unauthorized');
     if (response.status === 403) throw new ConnectionError('forbidden');
-    if (!response.ok) throw new ConnectionError(response.status >= 500 || response.status === 429 ? 'server' : 'unexpected');
+    if (!response.ok) throw new ConnectionError(response.status >= 500 || response.status === 429 ? 'server' : 'unexpected', response.status);
     try { return await response.json(); } catch { throw new ConnectionError('unexpected'); }
   } catch (error) {
     if (signal.aborted) { const cancelled = new Error('Cancelled'); cancelled.name = 'AbortError'; throw cancelled; }

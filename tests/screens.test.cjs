@@ -79,6 +79,7 @@ function dashboardSession(site) {
   } };
 }
 const saved = { mode: 'self-host', baseUrl: 'https://example.test', apiKey: 'test-key' };
+const savedProfile = { mode: saved.mode, baseUrl: saved.baseUrl, connectionId: 'saved-connection' };
 
 test('Dashboard publishes the current request and its matching comparison to widgets after both settle', async () => {
   const writes = [];
@@ -222,13 +223,21 @@ test('switching AI report providers aborts the previous request and sends the ne
 test('connection screen tests before saving, invalidates edits and blocks keyboard bypass', async () => {
   let stored = null; const routes = [];
   const load = createLoader({ ...baseMocks,
-    'expo-router': { useLocalSearchParams: () => ({}), useRouter: () => ({ replace: path => routes.push(path), push: path => routes.push(path), navigate: path => routes.push(path), dismissTo: path => routes.push(path) }) },
-    '@/stores/session': { useSession: () => ({ connected: () => {} }) },
-    '@/storage/connection': { ...createLoader()('src/storage/connection-config.ts'), loadConnection: async () => saved, saveConnection: async value => { stored = value; } },
+    'expo-router': { useLocalSearchParams: () => ({ action: 'add' }), useRouter: () => ({ dismissTo: path => routes.push(path) }) },
+    '@/stores/session': { useSession: () => ({
+      connections: [savedProfile],
+      connectionId: savedProfile.connectionId,
+      saveConnection: async (config, replaceId) => { stored = { config, replaceId }; },
+    }) },
+    '@/storage/connection': {
+      ...createLoader()('src/storage/connection-config.ts'),
+      loadConnection: async () => assert.fail('adding should not read an existing key'),
+    },
   });
   const Screen = load('src/features/onboarding/connection-screen.tsx').default;
   let tree; await act(async () => { tree = create(React.createElement(Screen)); });
   assert.equal(button(tree, 'Save & Continue').props.disabled, true);
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'API Key' }).props.onChangeText('new-key'));
   const pending = deferred(); global.fetch = () => pending.promise;
   await act(async () => { button(tree, 'Test Connection').props.onPress(); });
   assert.equal(button(tree, 'Testing connection').props.disabled, true);
@@ -246,20 +255,39 @@ test('connection screen tests before saving, invalidates edits and blocks keyboa
   global.fetch = async () => ({ ok: true, status: 200, json: async () => [] });
   await act(async () => { await button(tree, 'Test Connection').props.onPress(); });
   await act(async () => { await button(tree, 'Save & Continue').props.onPress(); });
-  assert.equal(stored.apiKey, 'different'); assert.deepEqual(routes, ['/']);
+  assert.deepEqual(stored, {
+    config: { mode: 'cloud', baseUrl: 'https://app.rybbit.io', apiKey: 'different' },
+    replaceId: undefined,
+  });
+  assert.deepEqual(routes, ['/']);
   await act(async () => tree.unmount());
 });
 
-test('a saved replacement updates the session even if the connection form closed mid-save', async () => {
+test('editing targets the chosen connection when the form closes mid-save', async () => {
   const pendingWrite = deferred();
-  const saves = [], connectedUrls = [], routes = [];
+  const activeProfile = { ...savedProfile, connectionId: 'active-connection', baseUrl: 'https://active.test' };
+  const saves = [], routes = [];
   const load = createLoader({ ...baseMocks,
-    'expo-router': { useLocalSearchParams: () => ({}), useRouter: () => ({ dismissTo: path => routes.push(path) }) },
-    '@/stores/session': { useSession: () => ({ serverUrl: saved.baseUrl, connected: async url => { connectedUrls.push(url); } }) },
+    'expo-router': {
+      useLocalSearchParams: () => ({ connectionId: savedProfile.connectionId }),
+      useRouter: () => ({ dismissTo: path => routes.push(path) }),
+    },
+    '@/stores/session': {
+      useSession: () => ({
+        connectionId: activeProfile.connectionId,
+        connections: [activeProfile, savedProfile],
+        async saveConnection(config, replaceId) {
+          await pendingWrite.promise;
+          saves.push({ config, replaceId });
+        },
+      }),
+    },
     '@/storage/connection': {
       ...createLoader()('src/storage/connection-config.ts'),
-      loadConnection: async () => saved,
-      async saveConnection(value) { await pendingWrite.promise; saves.push(value); },
+      loadConnection: async id => {
+        assert.equal(id, savedProfile.connectionId);
+        return { ...saved, connectionId: id };
+      },
     },
   });
   const Form = load('src/features/onboarding/connection-screen.tsx').default;
@@ -272,28 +300,36 @@ test('a saved replacement updates the session even if the connection form closed
   let saving;
   await act(async () => { saving = button(tree, 'Save & Continue').props.onPress(); });
   assert.deepEqual(saves, []);
-  assert.deepEqual(connectedUrls, []);
   await act(async () => tree.unmount());
   await act(async () => { pendingWrite.resolve(); await saving; });
 
-  assert.deepEqual(saves, [{ ...saved, apiKey: 'replacement-credential' }]);
-  assert.deepEqual(connectedUrls, [saved.baseUrl]);
+  assert.deepEqual(saves, [{
+    config: { ...saved, apiKey: 'replacement-credential' },
+    replaceId: savedProfile.connectionId,
+  }]);
   assert.deepEqual(routes, []);
 });
 
 test('adding starts with a blank key while editing restores saved credentials', async () => {
   for (const adding of [false, true]) {
+    const reads = [];
     const load = createLoader({ ...baseMocks,
-      'expo-router': { useLocalSearchParams: () => adding ? { action: 'add' } : {}, useRouter: () => ({}) },
-      '@/stores/session': { useSession: () => ({ serverUrl: saved.baseUrl, connected: () => {} }) },
-      '@/storage/connection': { ...createLoader()('src/storage/connection-config.ts'), loadConnection: async () => saved },
+      'expo-router': { useLocalSearchParams: () => adding ? { action: 'add' } : { connectionId: savedProfile.connectionId }, useRouter: () => ({}) },
+      '@/stores/session': { useSession: () => ({ connections: [savedProfile] }) },
+      '@/storage/connection': {
+        ...createLoader()('src/storage/connection-config.ts'),
+        loadConnection: async id => {
+          reads.push(id);
+          return { ...saved, connectionId: id };
+        },
+      },
     });
     const Form = load('src/features/onboarding/connection-screen.tsx').default;
     let tree;
     await act(async () => { tree = create(React.createElement(Form)); });
     assert.equal(tree.root.findByProps({ accessibilityLabel: 'API Key' }).props.value, adding ? '' : saved.apiKey);
     assert.equal(button(tree, 'Save & Continue').props.disabled, true);
-    if (adding) assert.match(text(tree.toJSON()), /replace the saved connection/);
+    assert.deepEqual(reads, adding ? [] : [savedProfile.connectionId]);
     await act(async () => tree.unmount());
   }
 });
@@ -1051,14 +1087,15 @@ test('tab screens do not double-apply navigator safe areas or automatic scroll i
   await act(async () => tree.unmount());
 });
 
-test('Settings and Dashboard use their own stack headers', async () => {
+test('Settings, Dashboard and Realtime use their own stack headers', async () => {
   let segments = ['(tabs)', 'overview'];
+  let session = { ready: true, serverUrl: 'https://example.test', site: { id: '1' } };
   const Tabs = Object.assign(({ children }) => React.createElement('Tabs', null, children), { Screen: 'TabScreen' });
   const Stack = Object.assign(() => null, { Screen: 'StackScreen' });
   const load = createLoader({ ...baseMocks,
     'expo-router': { Tabs, Redirect: 'Redirect', useSegments: () => segments },
     'expo-router/stack': { Stack },
-    '@/stores/session': { useSession: () => ({ ready: true, serverUrl: 'https://example.test', site: { id: '1' } }) },
+    '@/stores/session': { useSession: () => session },
   });
   const Layout = load('src/app/(tabs)/_layout.tsx').default;
   let tree;
@@ -1069,7 +1106,7 @@ test('Settings and Dashboard use their own stack headers', async () => {
       segments = path;
       await act(async () => { tree.update(React.createElement(Layout)); });
       assert.deepEqual(tree.root.findByType('StackScreen').props.options,
-        { title, headerShown: process.env.EXPO_OS !== 'ios' && route !== 'settings' && route !== 'overview' });
+        { title, headerShown: process.env.EXPO_OS !== 'ios' && route === 'explore' });
     }
   }
   segments = ['(tabs)', 'settings', 'ai-provider', 'openrouter'];
@@ -1078,6 +1115,19 @@ test('Settings and Dashboard use their own stack headers', async () => {
   segments = ['(tabs)', 'overview', 'reports', '[reportId]'];
   await act(async () => { tree.update(React.createElement(Layout)); });
   assert.deepEqual(tree.root.findByType('StackScreen').props.options, { title: 'Dashboard', headerShown: false });
+  segments = ['(tabs)', 'realtime', 'visitors', '[visitorId]'];
+  await act(async () => { tree.update(React.createElement(Layout)); });
+  assert.deepEqual(tree.root.findByType('StackScreen').props.options, { title: 'Realtime', headerShown: false });
+
+  session = { ready: false, serverUrl: null, site: null };
+  await act(async () => { tree.update(React.createElement(Layout)); });
+  assert.equal(tree.root.findByType('ActivityIndicator').props.accessibilityLabel, 'Loading connection');
+  for (const [serverUrl, expectedRoute] of [[null, '/connect'], ['https://example.test', '/sites']]) {
+    session = { ready: true, serverUrl, site: null };
+    await act(async () => { tree.update(React.createElement(Layout)); });
+    assert.equal(tree.root.findByType('Redirect').props.href, expectedRoute);
+    assert.equal(tree.root.findAllByType('TabScreen').length, 0);
+  }
   await act(async () => tree.unmount());
 });
 

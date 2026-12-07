@@ -7,15 +7,18 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const native = { ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', Text: 'Text', StyleSheet: { create: value => value } };
 const site = { id: '1', name: 'Example', domain: 'example.test', organization: 'Org' };
 const connection = 'https://analytics.test';
+const profile = { baseUrl: connection, mode: 'self-host', connectionId: 'saved-connection' };
 
-async function startup(session, { loadSites = async () => [], select } = {}) {
+async function startup(session, {
+  loadCatalog = async () => ({ sites: [], lastSyncedAtMs: null }), sync = async () => [], select,
+} = {}) {
   const routes = []; const chosen = [];
   const router = { push: path => routes.push(path) };
   const load = createLoader({
     'expo-router': { Redirect: 'Redirect', useRouter: () => router, useFocusEffect: callback => React.useEffect(callback, [callback]) },
     'react-native': native,
     '@/components/screen': { Screen: 'Screen' },
-    '@/api/rybbit/client': { getSites: loadSites },
+    '@/storage/selected-site': { loadSiteCatalog: loadCatalog },
     '@/stores/session': { useSession: () => {
       const [site, setSite] = React.useState(session.site);
       const selectSite = React.useCallback(async next => {
@@ -23,7 +26,11 @@ async function startup(session, { loadSites = async () => [], select } = {}) {
         if (select) await select(next);
         setSite(next);
       }, []);
-      return { ...session, site, selectSite };
+      return {
+        connectionId: session.serverUrl ? profile.connectionId : null,
+        connections: session.serverUrl ? [profile] : [],
+        ...session, site, selectSite, syncSiteCatalog: sync,
+      };
     } },
   });
   const Screen = load('src/features/onboarding/startup-screen.tsx').default;
@@ -32,49 +39,99 @@ async function startup(session, { loadSites = async () => [], select } = {}) {
   return { tree, routes, chosen, async unmount() { await act(async () => tree.unmount()); } };
 }
 
-test('startup waits for readiness and Add a site opens the connection form directly', async () => {
+test('startup waits for readiness and Add connection opens the connection form directly', async () => {
   const view = await startup({ ready: false, serverUrl: null, site: null });
   assert.deepEqual(view.routes, []);
   assert.ok(view.tree.root.findByType('ActivityIndicator'));
   await view.unmount();
   const ready = await startup({ ready: true, serverUrl: null, site: null });
   assert.deepEqual(ready.routes, []);
-  assert.equal(ready.tree.root.findByType('Text').props.children, 'Add a site');
+  assert.equal(ready.tree.root.findByType('Text').props.children, 'Add connection');
   await act(async () => ready.tree.root.findByType('Pressable').props.onPress());
   assert.deepEqual(ready.routes, [{ pathname: '/connection-form', params: { action: 'add' } }]);
   await ready.unmount();
 });
 
+test('startup offers saved connections when there is no active connection', async () => {
+  const view = await startup({ ready: true, serverUrl: null, site: null, connections: [profile] }, {
+    loadCatalog: () => assert.fail('choose a connection before reading its sites'),
+    sync: () => assert.fail('choose a connection before discovering sites'),
+  });
+  assert.equal(view.tree.root.findByType('Text').props.children, 'Connection setup');
+  await act(async () => view.tree.root.findByType('Pressable').props.onPress());
+  assert.deepEqual(view.routes, ['/connect']);
+  await view.unmount();
+});
+
 test('an empty server keeps connection setup and site management available in the modal', async () => {
-  const view = await startup({ ready: true, serverUrl: connection, site: null });
+  const view = await startup({ ready: true, serverUrl: connection, site: null }, {
+    loadCatalog: async () => ({ sites: [], lastSyncedAtMs: 1000 }),
+    sync: () => assert.fail('an empty synced catalog must not fetch on startup'),
+  });
   assert.deepEqual(view.routes, []);
   assert.equal(view.tree.root.findByType('Screen').props.title, 'No sites yet');
-  const add = view.tree.root.findAllByType('Pressable').find(node => node.findByType('Text').props.children === 'Add a site');
+  const setup = view.tree.root.findAllByType('Pressable').find(node => node.findByType('Text').props.children === 'Connection setup');
   const manage = view.tree.root.findAllByType('Pressable').find(node => node.findByType('Text').props.children === 'Manage sites');
-  await act(async () => add.props.onPress());
+  await act(async () => setup.props.onPress());
   await act(async () => manage.props.onPress());
   assert.deepEqual(view.routes, ['/connect', '/sites']);
   await view.unmount();
 });
 
 test('a restored selected site goes to Dashboard without another discovery request or modal', async () => {
-  const view = await startup({ ready: true, serverUrl: connection, site }, { loadSites: () => assert.fail('already selected') });
+  const view = await startup({ ready: true, serverUrl: connection, site }, {
+    loadCatalog: () => assert.fail('already selected'),
+    sync: () => assert.fail('already selected'),
+  });
   assert.deepEqual(view.routes, []);
   assert.equal(view.tree.root.findByType('Redirect').props.href, '/(tabs)/overview');
   await view.unmount();
 });
 
-test('after saving, the first accessible site is selected and its Dashboard opens without the site list', async () => {
-  const view = await startup({ ready: true, serverUrl: connection, site: null }, { loadSites: async () => [site, { ...site, id: '2' }] });
+test('after saving, startup selects the first accessible site for the active connection', async () => {
+  const view = await startup({ ready: true, serverUrl: connection, site: null }, {
+    sync: async id => {
+      assert.equal(id, profile.connectionId);
+      return [site, { ...site, id: '2' }];
+    },
+  });
   assert.deepEqual(view.chosen, ['1']);
   assert.equal(view.tree.root.findByType('Redirect').props.href, '/(tabs)/overview');
   assert.deepEqual(view.routes, []);
   await view.unmount();
 });
 
+test('startup selects the first local site without fetching and accepts a migrated site snapshot', async () => {
+  const view = await startup({ ready: true, serverUrl: connection, site: null }, {
+    loadCatalog: async id => {
+      assert.equal(id, profile.connectionId);
+      return { sites: [site], lastSyncedAtMs: null };
+    },
+    sync: () => assert.fail('a usable local snapshot must open the Dashboard without discovery'),
+  });
+  assert.deepEqual(view.chosen, [site.id]);
+  assert.equal(view.tree.root.findByType('Redirect').props.href, '/(tabs)/overview');
+  await view.unmount();
+});
+
+test('startup Refresh sites syncs a previously synced empty catalog on demand', async () => {
+  let calls = 0;
+  const view = await startup({ ready: true, serverUrl: connection, site: null }, {
+    loadCatalog: async () => ({ sites: [], lastSyncedAtMs: 1000 }),
+    sync: async () => { calls++; return [site]; },
+  });
+  assert.equal(calls, 0);
+  const refresh = view.tree.root.findAllByType('Pressable').find(node => node.findByType('Text').props.children === 'Refresh sites');
+  await act(async () => refresh.props.onPress());
+  assert.equal(calls, 1);
+  assert.deepEqual(view.chosen, [site.id]);
+  assert.equal(view.tree.root.findByType('Redirect').props.href, '/(tabs)/overview');
+  await view.unmount();
+});
+
 test('site discovery failures are distinct from empty lists and support retry', async () => {
   let calls = 0;
-  const view = await startup({ ready: true, serverUrl: connection, site: null }, { loadSites: async () => {
+  const view = await startup({ ready: true, serverUrl: connection, site: null }, { sync: async () => {
     if (++calls === 1) throw new Error('Server unreachable');
     return [site];
   } });
@@ -91,7 +148,7 @@ test('site discovery failures are distinct from empty lists and support retry', 
 
 test('leaving the main page cancels discovery and prevents late site selection', async () => {
   let finish; let signal;
-  const view = await startup({ ready: true, serverUrl: connection, site: null }, { loadSites: next => {
+  const view = await startup({ ready: true, serverUrl: connection, site: null }, { sync: (_id, next) => {
     signal = next; return new Promise(resolve => { finish = resolve; });
   } });
   assert.equal(view.tree.root.findByType('ActivityIndicator').props.accessibilityLabel, 'Opening your Dashboard');
@@ -102,7 +159,10 @@ test('leaving the main page cancels discovery and prevents late site selection',
 });
 
 test('failure to persist an automatic selection retains an actionable error state', async () => {
-  const view = await startup({ ready: true, serverUrl: connection, site: null }, { loadSites: async () => [site], select: async () => { throw new Error('Could not remember site'); } });
+  const view = await startup({ ready: true, serverUrl: connection, site: null }, {
+    loadCatalog: async () => ({ sites: [site], lastSyncedAtMs: 1000 }),
+    select: async () => { throw new Error('Could not remember site'); },
+  });
   assert.equal(view.tree.root.findByType('Screen').props.title, 'Could not open Dashboard');
   assert.match(JSON.stringify(view.tree.toJSON()), /Could not remember site/);
   assert.equal(view.tree.root.findAllByType('Redirect').length, 0);

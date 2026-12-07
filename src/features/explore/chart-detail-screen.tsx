@@ -6,26 +6,31 @@ import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { analyticsQueryIdentity, type AnalyticsQueryContext } from '@/api/rybbit/analytics-context';
-import { getCompleteRanking, getExploreRanking, type RankingKind } from '@/api/rybbit/explore-charts';
+import { getCompleteRanking, getExploreRanking, type getEventProperties, type RankingKind } from '@/api/rybbit/explore-charts';
+import type { getTechnologyDetails } from '@/api/rybbit/technology-details';
 import { AnalyticsControls } from '@/components/analytics-controls';
 
 import { siteHeading } from '@/features/overview/overview-state';
 import { toggleAnalyticsFilter } from './analytics-filters';
 import { useSession } from '@/stores/session';
-import { ChartStatus, RankingBar, rankingSections, type RankingSection } from './explore-charts';
+import { ChartStatus, RankingBar, rankingSections, useTechnologyDisclosure, type RankingSection } from './explore-charts';
+import { useEventDisclosure } from './event-properties';
 import { useChartResource } from './use-chart-resource';
 
 type Props = {
   section: RankingSection;
   kind?: RankingKind;
   loadRanking?: typeof getExploreRanking;
+  loadEventProperties?: typeof getEventProperties;
+  loadTechnologyDetails?: typeof getTechnologyDetails;
 };
 
 export default function ChartDetailScreen(props: Props) {
   const { analyticsContext } = useSession();
   if (!analyticsContext) return <Redirect href="/" />;
   const key = analyticsQueryIdentity(analyticsContext, props.section, { kind: props.kind ?? '' });
-  return <RankingDetail key={key} context={analyticsContext} section={props.section} initialKind={props.kind} load={props.loadRanking ?? getExploreRanking} />;
+  return <RankingDetail key={key} context={analyticsContext} section={props.section} initialKind={props.kind}
+    load={props.loadRanking ?? getExploreRanking} loadEventProperties={props.loadEventProperties} loadTechnologyDetails={props.loadTechnologyDetails} />;
 }
 
 function DetailControls() {
@@ -34,8 +39,9 @@ function DetailControls() {
   return <AnalyticsControls siteLabel={siteHeading(site, text('Your site analytics.', '站点分析'))} range={dateRange} timeZone={timeZone} filters={analyticsContext?.filters} onFiltersChange={selectFilters} onRangeChange={selectDateRange} />;
 }
 
-function RankingDetail({ context, section, initialKind, load }: {
+function RankingDetail({ context, section, initialKind, load, loadEventProperties, loadTechnologyDetails }: {
   context: AnalyticsQueryContext; section: RankingSection; initialKind?: RankingKind; load: typeof getExploreRanking;
+  loadEventProperties?: typeof getEventProperties; loadTechnologyDetails?: typeof getTechnologyDetails;
 }) {
   const { selectFilters } = useSession();
   const { scheme } = useTheme();
@@ -43,6 +49,8 @@ function RankingDetail({ context, section, initialKind, load }: {
   const { language, text } = useLanguage();
   const { title, titleZh, choices, eventCounts } = rankingSections[section];
   const [kind, setKind] = useState(choices.find(choice => choice.value === initialKind)?.value ?? choices[0].value);
+  const eventDisclosure = useEventDisclosure(context, loadEventProperties);
+  const technologyDisclosure = useTechnologyDisclosure(context, loadTechnologyDetails);
   const resourceKey = useMemo(() => ({ context, kind }), [context, kind]);
   const loader = useCallback((signal: AbortSignal) => getCompleteRanking(context, kind, signal, load), [context, kind, load]);
   const resource = useChartResource(loader, resourceKey);
@@ -55,7 +63,13 @@ function RankingDetail({ context, section, initialKind, load }: {
     <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
       {choices.map(choice => <Pressable key={choice.value} accessibilityRole="tab" accessibilityLabel={text(`${title}: ${choice.label}`, `${titleZh}：${choice.labelZh}`)}
         accessibilityState={{ selected: choice.value === kind }} aria-selected={choice.value === kind}
-        onPress={() => setKind(choice.value)} style={[styles.tab, choice.value === kind && styles.selectedTab]}>
+        onPress={() => {
+          if (choice.value !== kind) {
+            eventDisclosure.close();
+            technologyDisclosure.close();
+          }
+          setKind(choice.value);
+        }} style={[styles.tab, choice.value === kind && styles.selectedTab]}>
         <Text style={[styles.tabText, choice.value === kind && styles.selectedTabText]}>{text(choice.label, choice.labelZh)}</Text>
       </Pressable>)}
     </ScrollView>
@@ -64,14 +78,20 @@ function RankingDetail({ context, section, initialKind, load }: {
   </View>;
   return <SafeAreaView style={styles.safe} edges={{ top: 'off', bottom: 'additive', left: 'additive', right: 'additive' }}>
     <FlatList data={items} keyExtractor={item => item.value} contentContainerStyle={styles.content}
-      renderItem={({ item }) => <RankingBar item={item} kind={kind} maximum={maximum} firstPercentage={items[0]?.percentage} eventCounts={eventCounts} onSelect={kind === 'browser' ? value => selectFilters(toggleAnalyticsFilter(context.filters, 'browser', value)) : undefined} />}
+      renderItem={({ item }) => <RankingBar item={item} kind={kind} maximum={maximum} firstPercentage={items[0]?.percentage} eventCounts={eventCounts}
+        onSelect={kind === 'browser' ? value => selectFilters(toggleAnalyticsFilter(context.filters, 'browser', value)) : undefined}
+        eventDisclosure={eventDisclosure} technologyDisclosure={section === 'technology' ? technologyDisclosure : undefined} />}
       ItemSeparatorComponent={() => <View style={styles.separator} />}
       ListHeaderComponent={header}
       ListFooterComponent={items.length ? <Text style={styles.footer}>{text(
         `Showing ${items.length.toLocaleString()} ${selectedLabel.toLowerCase()}`,
         `显示 ${items.length.toLocaleString(language)} 项${selectedLabel}`,
       )}{resource.loading ? text(' · Updating…', ' · 正在更新…') : ''}</Text> : null}
-      refreshing={resource.loading && !!resource.data} onRefresh={resource.reload}
+      refreshing={resource.loading && !!resource.data} onRefresh={() => {
+        if (kind === 'custom') eventDisclosure.refresh();
+        if (section === 'technology') technologyDisclosure.refresh();
+        return resource.reload();
+      }}
       alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" />
   </SafeAreaView>;
 }

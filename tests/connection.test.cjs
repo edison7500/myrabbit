@@ -111,87 +111,32 @@ test('secure storage failure is surfaced and can be retried without retesting', 
   await assert.rejects(gate.save(draft, async () => { throw new Error('storage unavailable'); }), /storage unavailable/);
   let saved; await gate.save(draft, async config => { saved = config; }); assert.equal(saved.apiKey, 'test-credential');
 });
-test('native persistence uses SecureStore and Web persistence stays in memory', async () => {
-  const values = new Map();
-  const secureStore = { setItemAsync: async (k, v) => values.set(k, v), getItemAsync: async k => values.get(k) };
-  const storageLoad = require('./load-source.cjs')({ 'expo-secure-store': secureStore });
-  const native = storageLoad('src/storage/connection.ts');
-  const config = { ...draft, baseUrl: 'https://example.test' };
-  await native.saveConnection(config);
-  const saved = await native.loadConnection();
-  assert.equal(values.size, 1);
-  assert.equal(saved.apiKey, draft.apiKey);
-  assert.match(saved.connectionId, /^[0-9a-f]{32}$/);
-  const restartedNative = require('./load-source.cjs')({ 'expo-secure-store': secureStore })('src/storage/connection.ts');
-  assert.equal((await restartedNative.loadConnection()).connectionId, saved.connectionId);
-  await native.saveConnection(config);
-  assert.notEqual((await native.loadConnection()).connectionId, saved.connectionId);
 
-  const web = storageLoad('src/storage/connection.web.ts');
-  await web.saveConnection(draft);
-  const preview = await web.loadConnection();
-  assert.equal(preview.apiKey, draft.apiKey);
-  assert.match(preview.connectionId, /^[0-9a-f]{32}$/);
-  await web.saveConnection(draft);
-  assert.notEqual((await web.loadConnection()).connectionId, preview.connectionId);
-  const freshWeb = require('./load-source.cjs')()('src/storage/connection.web.ts');
-  assert.equal(await freshWeb.loadConnection(), null);
-});
-
-test('a legacy connection remains usable after a failed migration, then gets one durable identity', async () => {
-  const config = { ...draft, baseUrl: 'https://example.test/analytics' };
-  const legacy = JSON.stringify(config);
-  let record = legacy;
-  let attempts = 0;
-  const secureStore = {
-    getItemAsync: async () => record,
-    async setItemAsync(_, value) {
-      if (++attempts === 1) throw new Error('SecureStore unavailable');
-      record = value;
-    },
+test('listing sites for an inactive connection uses its own API key and leaves the active connection intact', async () => {
+  const storage = load('src/storage/connection.web.ts');
+  const baseUrl = 'https://example.test/analytics';
+  const first = await storage.saveConnection({ ...draft, baseUrl, apiKey: 'first-key' });
+  const second = await storage.saveConnection({ ...draft, baseUrl, apiKey: 'second-key' });
+  const { getSitesForConnection } = require('./load-source.cjs')({
+    '@/storage/connection': storage,
+  })('src/api/rybbit/client.ts');
+  const calls = [];
+  global.fetch = async (url, options) => {
+    calls.push([url, options.headers.Authorization]);
+    if (url.endsWith('/organizations')) return response([{ id: 'shared-org' }]);
+    return response({ sites: [{ siteId: 1, name: options.headers.Authorization === 'Bearer first-key' ? 'First site' : 'Second site' }] });
   };
-  const storage = require('./load-source.cjs')({ 'expo-secure-store': secureStore })('src/storage/connection.ts');
-  assert.deepEqual(await storage.loadConnection(), { ...config, connectionId: null });
-  assert.equal(record, legacy);
 
-  const [first, second] = await Promise.all([storage.loadConnection(), storage.loadConnection()]);
-  assert.equal(attempts, 2);
-  assert.deepEqual(first, second);
-  assert.match(first.connectionId, /^legacy-[0-9a-f]{32}$/);
-  const restarted = require('./load-source.cjs')({ 'expo-secure-store': secureStore })('src/storage/connection.ts');
-  assert.equal((await restarted.loadConnection()).connectionId, first.connectionId);
-  assert.equal(attempts, 2);
+  assert.equal((await getSitesForConnection(first.activeConnectionId, signal()))[0].name, 'First site');
+  assert.equal((await getSitesForConnection(second.activeConnectionId, signal()))[0].name, 'Second site');
+  assert.deepEqual(calls, [
+    [baseUrl + '/api/organizations', 'Bearer first-key'],
+    [baseUrl + '/api/organizations/shared-org/sites', 'Bearer first-key'],
+    [baseUrl + '/api/organizations', 'Bearer second-key'],
+    [baseUrl + '/api/organizations/shared-org/sites', 'Bearer second-key'],
+  ]);
+  assert.equal((await storage.loadConnections()).activeConnectionId, second.activeConnectionId);
+  await storage.clearConnection(first.activeConnectionId);
+  await assert.rejects(getSitesForConnection(first.activeConnectionId, signal()), /no longer available/);
+  assert.equal(calls.length, 4);
 });
-
-for (const action of ['replace', 'remove']) {
-  test(`legacy migration cannot overwrite a concurrent ${action}`, async () => {
-    const config = { ...draft, baseUrl: 'https://example.test' };
-    const oldRead = deferred();
-    const beganRead = deferred();
-    const legacy = JSON.stringify(config);
-    let record = legacy;
-    let reads = 0;
-    const loadStore = require('./load-source.cjs')({ 'expo-secure-store': {
-      async getItemAsync() {
-        if (++reads !== 1) return record;
-        beganRead.resolve();
-        return oldRead.promise;
-      },
-      async setItemAsync(_, value) { record = value; },
-      async deleteItemAsync() { record = null; },
-    } });
-    const storage = loadStore('src/storage/connection.ts');
-    const pending = storage.loadConnection();
-    await beganRead.promise;
-    if (action === 'replace') await storage.saveConnection({ ...config, apiKey: 'replacement-credential' });
-    else await storage.clearConnection();
-    oldRead.resolve(legacy);
-
-    const loaded = await pending;
-    if (action === 'replace') {
-      assert.equal(loaded.apiKey, 'replacement-credential');
-      assert.match(loaded.connectionId, /^[0-9a-f]{32}$/);
-    } else assert.equal(loaded, null);
-    assert.deepEqual(await storage.loadConnection(), loaded);
-  });
-}

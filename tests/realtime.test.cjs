@@ -58,26 +58,45 @@ test('visitor formatting is stable, marks recent activity, and preserves unknown
   assert.equal(sessionIsActive(session.session_end, Date.parse(session.session_end) + 299000), true);
   assert.equal(sessionIsActive(session.session_end, Date.parse(session.session_end) + 301000), false);
 });
-test('table loads, expands details, preserves stale results, cancels in background and on blur', async t => {
+test('table pushes visitor details, preserves stale results, cancels in background and on blur', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let appChange; let signal; let fail = false; let calls = 0; let headerOptions = {}; let pending = null;
+  let focused = true;
+  const pushed = [];
   const navigation = { setOptions: options => { headerOptions = { ...headerOptions, ...options }; } };
   const native = Object.fromEntries(['Text', 'View', 'Pressable', 'RefreshControl', 'ActivityIndicator'].map(n => [n, n]));
   native.StyleSheet = { create: s => s, hairlineWidth: 1 };
   native.useWindowDimensions = () => ({ width: 390 });
   native.AppState = { currentState: 'active', addEventListener: (_, callback) => { appChange = callback; return { remove() {} }; } };
   native.FlatList = ({ data, renderItem, ListHeaderComponent, ListEmptyComponent, ListFooterComponent, ...props }) => React.createElement('FlatList', props, ListHeaderComponent, data.length ? data.map(item => React.createElement(React.Fragment, { key: item.session_id }, renderItem({ item }))) : ListEmptyComponent, ListFooterComponent);
-  const icons = Object.fromEntries(['ArrowRight', 'ChevronDown', 'ChevronRight', 'Eye', 'Globe', 'Laptop', 'Link2', 'MousePointerClick', 'Rabbit', 'RefreshCw', 'Smartphone', 'Tablet'].map(n => [n, n]));
+  const icons = Object.fromEntries(['ArrowRight', 'ChevronRight', 'Eye', 'Globe', 'Laptop', 'Link2', 'MousePointerClick', 'Rabbit', 'RefreshCw', 'Smartphone', 'Tablet'].map(n => [n, n]));
   const site = { id: '1', name: 'Test site' };
+  const source = { serverUrl: 'https://example.test', connectionId: 'connection', siteId: site.id };
   const load = createLoader({ 'react-native': native, 'lucide-react-native': icons,
     'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' }, useReducedMotion: () => false },
-    'expo-router': { useNavigation: path => { assert.equal(path, '/'); return navigation; }, useFocusEffect: callback => React.useEffect(callback, [callback]) },
+    'expo-router': {
+      useNavigation: path => { assert.equal(path, undefined); return navigation; },
+      useRouter: () => ({ push: route => pushed.push({ route, seed: getRealtimeSessionSeed(source, route.params.sessionId) }) }),
+      useFocusEffect: callback => React.useEffect(() => focused ? callback() : undefined, [callback, focused]),
+    },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0 }) },
-    '@/stores/session': { useSession: () => ({ serverUrl: 'https://example.test', site, timeZone: 'UTC' }) },
+    '@/stores/session': { useSession: () => ({ ...source, site, timeZone: 'UTC' }) },
     '@/api/rybbit/realtime': { getRealtimeSessions: async () => [] },
   });
   const Table = load('src/features/realtime/realtime-screen.tsx').RealtimeTable;
-  const loader = async (_, __, next) => { signal = next; calls++; if (pending) return pending; if (fail) throw new Error('Server unavailable'); return api.parseRealtimeSessions({ data: [{ ...session, session_end: new Date().toISOString().replace('T', ' ').replace('Z', '') }] }); };
+  const { getRealtimeSessionSeed } = load('src/features/realtime/realtime-visitor-source.ts');
+  const loader = async (_, __, next) => {
+    signal = next;
+    calls++;
+    if (pending) return pending;
+    if (fail) throw new Error('Server unavailable');
+    const now = Date.now();
+    return api.parseRealtimeSessions({ data: [
+      { ...session, session_end: new Date(now).toISOString().replace('T', ' ').replace('Z', '') },
+      { ...session, session_id: 'identified-session', identified_user_id: ' customer42 ', session_end: new Date(now - 1000).toISOString() },
+      { ...session, session_id: 'legacy-session', user_id: null, session_end: new Date(now - 2000).toISOString() },
+    ] });
+  };
   let tree; await act(async () => { tree = create(React.createElement(Table, { loadSessions: loader })); });
   t.after(async () => { await act(async () => tree.unmount()); });
   const text = node => Array.isArray(node) ? node.map(text).join('') : typeof node === 'string' ? node : node?.children?.map(text).join('') ?? '';
@@ -86,9 +105,27 @@ test('table loads, expands details, preserves stale results, cancels in backgrou
   assert.equal(headerOptions.headerRight().props.accessibilityLabel, 'Refresh realtime visits');
   assert.equal(headerOptions.headerRight().props.disabled, false);
   assert.equal(tree.root.findAllByType('Pressable').some(node => node.props.accessibilityLabel?.includes('recently active')), true);
-  assert.match(read(), /1 recent sessions/); assert.match(read(), /\/pricing/);
-  await act(async () => tree.root.findAllByType('Pressable').find(n => n.props.accessibilityState).props.onPress());
-  assert.match(read(), /Visitor ID/); assert.match(read(), /visitor1/);
+  assert.match(read(), /3 recent sessions/); assert.match(read(), /\/pricing/);
+  const rows = tree.root.findAllByType('Pressable');
+  const visitorRoutes = [
+    { visitorId: 'visitor1', sessionId: 's1' },
+    { visitorId: ' customer42 ', sessionId: 'identified-session' },
+    { visitorId: 'legacy-session', sessionId: 'legacy-session', sessionOnly: '1' },
+  ];
+  assert.equal(rows.length, visitorRoutes.length);
+  for (const [index, params] of visitorRoutes.entries()) {
+    const row = rows[index];
+    assert.equal(row.props.accessibilityRole, 'button');
+    assert.equal(row.props.accessibilityState, undefined);
+    assert.equal(row.props.href, undefined);
+    await act(async () => row.props.onPress());
+    const { route, seed } = pushed[index];
+    assert.deepEqual(route, { pathname: '/(tabs)/realtime/visitors/[visitorId]', params });
+    assert.equal(seed?.session_id, params.sessionId);
+    assert.equal(getRealtimeSessionSeed({ ...source, connectionId: 'other' }, params.sessionId), undefined);
+    assert.equal(getRealtimeSessionSeed({ ...source, siteId: 'other' }, params.sessionId), undefined);
+  }
+  assert.doesNotMatch(read(), /Visitor ID|legacy-session|visitor1/);
   fail = true;
   await act(async () => headerOptions.headerRight().props.onPress());
   assert.match(read(), /Showing the last successful update/); assert.match(read(), /\/pricing/);
@@ -113,6 +150,41 @@ test('table loads, expands details, preserves stale results, cancels in backgrou
     assert.equal(refreshProps().refreshing, false);
     assert.equal(headerOptions.headerRight().props.disabled, false);
   }
-  await act(async () => tree.unmount()); assert.equal(signal.aborted, true);
+  focused = false;
+  await act(async () => tree.update(React.createElement(Table, { loadSessions: loader })));
+  assert.equal(signal.aborted, true);
   assert.equal(headerOptions.headerRight, undefined);
+  assert.match(read(), /\/pricing/, 'the Realtime list keeps its previous results when a visitor opens');
+
+  focused = true;
+  await act(async () => tree.update(React.createElement(Table, { loadSessions: loader })));
+  assert.equal(signal.aborted, false);
+  assert.equal(headerOptions.headerRight().props.accessibilityLabel, 'Refresh realtime visits');
+});
+
+test('nested visitor details anchor to the Realtime list and reject invalid route parameters', async () => {
+  let params = { visitorId: 'visitor1', sessionId: 's1' };
+  const load = createLoader({
+    'expo-router': { Redirect: 'Redirect', useLocalSearchParams: () => params },
+    'expo-router/stack': { Stack: { Screen: 'StackScreen' } },
+    '@/components/tab-stack': { TabStack: 'TabStack' },
+    '@/features/realtime/visitor-detail-screen': { __esModule: true, default: 'VisitorDetails' },
+  });
+  const { default: Layout, unstable_settings } = load('src/app/(tabs)/realtime/_layout.tsx');
+  const Route = load('src/app/(tabs)/realtime/visitors/[visitorId].tsx').default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(React.Fragment, null, React.createElement(Layout), React.createElement(Route))); });
+  assert.equal(unstable_settings.anchor, 'index');
+  assert.deepEqual(tree.root.findAllByType('StackScreen').map(({ props }) => props.name), ['index', 'visitors/[visitorId]']);
+  assert.deepEqual(tree.root.findByType('VisitorDetails').props, { visitorId: 'visitor1', sessionId: 's1', sessionOnly: false });
+
+  params = { visitorId: 's1', sessionId: 's1', sessionOnly: '1' };
+  await act(async () => tree.update(React.createElement(Route)));
+  assert.equal(tree.root.findByType('VisitorDetails').props.sessionOnly, true);
+
+  for (params of [{}, { visitorId: ['a', 'b'] }, { visitorId: 'a', sessionId: ['b', 'c'] }, { visitorId: 'a', sessionId: 'b', sessionOnly: '1' }]) {
+    await act(async () => tree.update(React.createElement(Route)));
+    assert.equal(tree.root.findByType('Redirect').props.href, '/(tabs)/realtime');
+  }
+  await act(async () => tree.unmount());
 });

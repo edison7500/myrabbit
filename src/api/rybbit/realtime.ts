@@ -39,9 +39,11 @@ export function parseRealtimeSessions(value: unknown): RealtimeSession[] {
   }).sort((a, b) => Date.parse(b.session_end) - Date.parse(a.session_end));
 }
 
-export async function getRealtimeSessions(serverUrl: string, siteId: string, signal: AbortSignal) {
+export async function getRealtimeSessions(serverUrl: string, siteId: string, signal: AbortSignal, connectionId?: string | null) {
   const config = await loadConnection();
-  if (!config || config.baseUrl !== serverUrl) throw new Error('The connection changed. Try again.');
+  if (!config || config.baseUrl !== serverUrl || (connectionId != null && config.connectionId !== connectionId)) {
+    throw new Error('The connection changed. Try again.');
+  }
   const query = new URLSearchParams({ past_minutes_start: '30', past_minutes_end: '0', page: '1', limit: '100' });
   return parseRealtimeSessions(await request(config, `/sites/${encodeURIComponent(siteId)}/sessions?${query}`, signal));
 }

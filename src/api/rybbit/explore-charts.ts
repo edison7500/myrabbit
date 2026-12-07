@@ -1,13 +1,14 @@
 import { buildAnalyticsContextQuery, type AnalyticsQueryContext } from './analytics-context';
 import { getBreakdown, type ExploreDimension } from './breakdown';
+import { getAnalyticsConnection } from './client';
 import { request } from './request';
 import { normalizeSessionTimestamp } from './session-timestamp';
-import { loadConnection } from '@/storage/connection';
 
 export type EventCategory = 'custom' | 'outbound' | 'button_click' | 'form_submit' | 'copy';
 export type RankingKind = ExploreDimension | EventCategory;
 export type RankingItem = { value: string; count: number; percentage?: number };
 export type Ranking = { items: RankingItem[]; totalCount: number; nextPage: number | null };
+export type EventProperty = { propertyKey: string; propertyValue: string; count: number };
 export const weeklyMetrics = {
   users: 'Unique Visitors', pageviews: 'Pageviews', sessions: 'Sessions',
   bounce_rate: 'Bounce Rate', pages_per_session: 'Pages per Session', session_duration: 'Session Duration',
@@ -21,12 +22,27 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 async function chartRequest(context: AnalyticsQueryContext, path: string, signal: AbortSignal, params: Record<string, string> = {}) {
-  const config = await loadConnection();
-  if (!config) throw new Error('Configure your Rybbit connection first.');
-  if (config.baseUrl !== context.serverUrl) throw new Error('The analytics connection changed. Try again.');
+  const config = await getAnalyticsConnection(context);
   const query = buildAnalyticsContextQuery(context);
   for (const [key, value] of Object.entries(params)) query.set(key, value);
   return object(await request(config, `/sites/${encodeURIComponent(context.siteId)}/${path}?${query}`, signal)).data;
+}
+
+export async function getEventProperties(context: AnalyticsQueryContext, eventName: string, signal: AbortSignal): Promise<EventProperty[]> {
+  const data = await chartRequest(context, 'events/properties', signal, { event_name: eventName });
+  if (!Array.isArray(data)) throw new Error('Unexpected event properties response from Rybbit.');
+  return data.map(value => {
+    const { propertyKey, propertyValue, count } = object(value);
+    // Rybbit converts numeric-looking keys and values in its query results.
+    if (
+      (typeof propertyKey !== 'string' && (typeof propertyKey !== 'number' || !Number.isFinite(propertyKey))) ||
+      (typeof propertyValue !== 'string' && (typeof propertyValue !== 'number' || !Number.isFinite(propertyValue))) ||
+      typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0
+    ) {
+      throw new Error('Unexpected event properties response from Rybbit.');
+    }
+    return { propertyKey: String(propertyKey), propertyValue: String(propertyValue), count };
+  });
 }
 
 const eventCategories = new Set<string>(['custom', 'outbound', 'button_click', 'form_submit', 'copy']);

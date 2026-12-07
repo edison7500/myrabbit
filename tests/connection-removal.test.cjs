@@ -10,117 +10,216 @@ const config = { mode: 'self-host', baseUrl: 'https://analytics.test', apiKey: '
 const localId = 'a'.repeat(32);
 const site = { id: '1', name: 'Example', domain: 'example.test', organization: 'Org' };
 
-test('native connection removal deletes only its SecureStore entry, with no network call', async () => {
-  let stored = null; const removed = [];
+test('native connection removal deletes only the targeted SecureStore entry without calling Rybbit', async () => {
+  const secure = new Map();
+  const metadata = new Map();
   global.fetch = () => assert.fail('removal must not contact Rybbit');
-  const load = createLoader({ 'expo-secure-store': {
-    setItemAsync: async (_key, value) => { stored = value; },
-    getItemAsync: async () => stored,
-    deleteItemAsync: async key => { removed.push(key); stored = null; },
-  } });
-  const storage = load('src/storage/connection.ts');
-  await storage.saveConnection(config);
-  await storage.clearConnection();
-  assert.equal(await storage.loadConnection(), null);
-  assert.deepEqual(removed, ['myrabbit.connection.v1']);
-});
-
-test('web connection removal clears memory without writing browser storage or calling the server', async () => {
-  global.fetch = () => assert.fail('removal must not contact Rybbit');
-  const storage = createLoader()('src/storage/connection.web.ts');
-  await storage.saveConnection(config);
-  const saved = await storage.loadConnection();
-  assert.match(saved.connectionId, /^[0-9a-f]{32}$/);
-  assert.deepEqual(saved, { ...config, connectionId: saved.connectionId });
-  await storage.clearConnection();
-  assert.equal(await storage.loadConnection(), null);
-});
-
-async function session({ selectionError = false, credentialError = false } = {}) {
-  let observed; const events = [];
-  let saved = { ...config, connectionId: localId };
   const load = createLoader({
-    '@/storage/date-range': { loadDateRange: async () => ({ preset: 'today' }), saveDateRange: async () => {} },
-    '@/storage/ai-report-cache': { clearCachedAiReports: async () => { events.push('reports'); } },
-    '@/storage/ai-report-history': { clearAiReportHistory: async () => { events.push('history'); } },
-    '@/api/rybbit/client': { getSites: async () => [site] },
-    '@/storage/connection': {
-      loadConnection: async () => saved,
-      clearConnection: async () => { events.push('credentials'); if (credentialError) throw new Error('SecureStore unavailable'); },
+    'expo-secure-store': {
+      setItemAsync: async (key, value) => { secure.set(key, value); },
+      getItemAsync: async key => secure.get(key) ?? null,
+      deleteItemAsync: async key => { secure.delete(key); },
     },
-    '@/storage/selected-site': {
-      restoreSelectedSite: async () => site, saveSelectedSite: async () => {},
-      clearSelectedSite: async () => { events.push('selection'); if (selectionError) throw new Error('selection storage unavailable'); },
+    '@react-native-async-storage/async-storage': {
+      getItem: async key => metadata.get(key) ?? null,
+      setItem: async (key, value) => { metadata.set(key, value); },
     },
   });
+  const storage = load('src/storage/connection.ts');
+  const first = await storage.saveConnection(config);
+  const second = await storage.saveConnection({ ...config, apiKey: 'second-credential' });
+  await storage.clearConnection(first.activeConnectionId);
+  assert.equal(await storage.loadConnection(first.activeConnectionId), null);
+  assert.equal((await storage.loadConnection()).apiKey, 'second-credential');
+  assert.deepEqual([...secure.keys()], ['myrabbit.connection.' + second.activeConnectionId]);
+});
+
+async function session({ selectionError = false, credentialError = false,
+  discover = async () => assert.fail('unexpected site discovery') } = {}) {
+  let observed;
+  const events = [];
+  const loadStorage = createLoader();
+  const storage = loadStorage('src/storage/connection.web.ts');
+  const cache = loadStorage('src/storage/selected-site.web.ts');
+  const initial = await storage.saveConnection(config);
+  const load = createLoader({
+    '@/storage/selected-site': {
+      ...cache,
+      async removeSiteCatalog(id) {
+        events.push('catalog');
+        if (selectionError) throw new Error('site database unavailable');
+        return cache.removeSiteCatalog(id);
+      },
+    },
+    '@/storage/date-range': { loadDateRange: async () => ({ preset: 'today' }), saveDateRange: async () => {} },
+    '@/features/widgets/widget-sync': { setWidgetDateRange() {}, setWidgetContext() {} },
+    '@/api/rybbit/client': { getSitesForConnection: discover },
+    '@/storage/connection': {
+      ...storage, async clearConnection(id) {
+        events.push('credentials');
+        if (credentialError) throw new Error('SecureStore unavailable');
+        return storage.clearConnection(id);
+      },
+    },
+  });
+  await cache.replaceSiteCatalog(initial.activeConnectionId, [site]);
+  await cache.saveSelectedSite(initial.activeConnectionId, site);
   const { SessionProvider, useSession } = load('src/stores/session.tsx');
   function Probe() { observed = useSession(); return null; }
   let tree;
   await act(async () => { tree = create(React.createElement(SessionProvider, null, React.createElement(Probe))); });
-  return { get current() { return observed; }, events, replaceSaved(value) { saved = value; }, async unmount() { await act(async () => tree.unmount()); } };
+  return { get current() { return observed; }, events, cache, storage, async unmount() { await act(async () => tree.unmount()); } };
 }
 
-test('disconnection clears credentials, selection, analytics context and filters locally', async () => {
+test('removing the active connection clears its credentials, selection, analytics context and filters locally', async () => {
   global.fetch = () => assert.fail('must not send a DELETE or any other server request');
   const view = await session();
+  const id = view.current.connectionId;
   await act(async () => view.current.selectFilters([{ parameter: 'country', type: 'equals', value: ['US'] }]));
-  await act(async () => view.current.disconnect());
-  assert.deepEqual(view.events, ['selection', 'credentials', 'reports', 'history']);
+  await act(async () => view.current.removeConnection(id));
+  assert.deepEqual(view.events, ['credentials', 'catalog']);
   assert.equal(view.current.serverUrl, null);
   assert.equal(view.current.connectionId, null);
   assert.equal(view.current.site, null);
   assert.equal(view.current.analyticsContext, null);
   assert.deepEqual(view.current.filters, []);
+  assert.deepEqual(view.current.connections, []);
+  assert.deepEqual((await view.cache.loadSiteCatalog(id)).sites, []);
   await view.unmount();
 });
 
-for (const failure of ['selectionError', 'credentialError']) {
-  test(`${failure} retains the active connection and reports failure for retry`, async () => {
-    const view = await session({ [failure]: true });
-    await act(async () => assert.rejects(view.current.disconnect(), /unavailable/));
-    assert.equal(view.current.serverUrl, config.baseUrl);
-    assert.equal(view.current.connectionId, localId);
-    assert.deepEqual(view.current.site, site);
-    assert.deepEqual(view.events, failure === 'selectionError' ? ['selection'] : ['selection', 'credentials']);
-    await view.unmount();
-  });
-}
+test('credential removal failure retains the connection and its cached sites for retry', async t => {
+  const view = await session({ credentialError: true }); t.after(view.unmount);
+  const id = view.current.connectionId;
+  await act(async () => assert.rejects(view.current.removeConnection(id), /unavailable/));
+  assert.equal(view.current.connectionId, id);
+  assert.deepEqual(view.current.site, site);
+  assert.deepEqual((await view.cache.loadSiteCatalog(id)).sites, [site]);
+  assert.deepEqual(view.events, ['credentials']);
+});
 
-test('the session exposes only the identity for its saved connection and resets it on replacement', async () => {
-  const view = await session();
-  assert.equal(view.current.connectionId, localId);
-  assert.equal(view.current.apiKey, undefined);
+test('a failed cache cleanup never reopens a removed connection', async t => {
+  const view = await session({ selectionError: true }); t.after(view.unmount);
+  const id = view.current.connectionId;
+  await act(async () => view.current.removeConnection(id));
+  assert.deepEqual(view.current.connections, []);
+  assert.equal(view.current.analyticsContext, null);
+  assert.equal(await view.storage.loadConnection(id), null);
+  assert.deepEqual(view.events, ['credentials', 'catalog']);
+});
 
-  const replacementId = 'b'.repeat(32);
-  view.replaceSaved({ ...config, apiKey: 'replacement-credential', connectionId: replacementId });
-  await act(async () => view.current.connected(config.baseUrl));
-  assert.equal(view.current.connectionId, replacementId);
+test('adding and switching preserves separate selections and keys even for the same server', async t => {
+  const view = await session(); t.after(view.unmount);
+  const firstId = view.current.connectionId;
+  const second = { ...config, apiKey: 'second-credential' };
+  await act(async () => view.current.saveConnection(second));
+  const secondId = view.current.connectionId;
+  assert.notEqual(firstId, secondId);
   assert.equal(view.current.site, null);
-  assert.deepEqual(view.events, ['reports', 'history', 'selection']);
+  assert.equal(view.current.connections.length, 2);
+  assert.doesNotMatch(JSON.stringify(view.current), /secret|second-credential/);
+  const secondSite = { ...site, id: '2', domain: 'second.test' };
+  await view.cache.replaceSiteCatalog(secondId, [secondSite]);
+  await act(async () => view.current.selectSite(secondSite));
+  await act(async () => view.current.switchConnection(firstId));
+  assert.deepEqual(view.current.site, site);
+  assert.equal((await view.storage.loadConnection()).apiKey, config.apiKey);
+  await act(async () => view.current.switchConnection(secondId));
+  assert.deepEqual(view.current.site, secondSite);
+  assert.equal((await view.storage.loadConnection()).apiKey, second.apiKey);
 
-  await act(async () => view.current.connected('https://another.test'));
-  assert.equal(view.current.connectionId, null);
-  await view.unmount();
+  await act(async () => view.current.removeConnection(firstId));
+  assert.deepEqual(view.current.connections.map(profile => profile.connectionId), [secondId]);
+  assert.equal(view.current.connectionId, secondId);
+  assert.deepEqual(view.current.site, secondSite);
+  assert.equal(await view.storage.loadConnection(firstId), null);
+  assert.deepEqual((await view.cache.loadSiteCatalog(firstId)).sites, []);
+  assert.deepEqual((await view.cache.loadSiteCatalog(secondId)).sites, [secondSite]);
 });
 
-test('a late identity read cannot restore a disconnected session', async () => {
-  const view = await session();
-  let finishRead;
-  view.replaceSaved(new Promise(resolve => { finishRead = resolve; }));
-  let connecting;
-  await act(async () => { connecting = view.current.connected(config.baseUrl); });
-  await act(async () => view.current.disconnect());
-  await act(async () => {
-    finishRead({ ...config, connectionId: localId });
-    await connecting;
-  });
+test('editing a targeted inactive connection leaves the other profile and its selection intact', async t => {
+  const view = await session(); t.after(view.unmount);
+  const firstId = view.current.connectionId;
+  const second = { ...config, baseUrl: 'https://second.test', apiKey: 'second-credential' };
+  await act(async () => view.current.saveConnection(second));
+  const secondId = view.current.connectionId;
+  const secondSite = { ...site, id: '2' };
+  await view.cache.replaceSiteCatalog(secondId, [secondSite]);
+  await act(async () => view.current.selectSite(secondSite));
 
-  assert.equal(view.current.serverUrl, null);
-  assert.equal(view.current.connectionId, null);
-  await view.unmount();
+  const edited = { ...config, apiKey: 'updated-credential' };
+  await act(async () => view.current.saveConnection(edited, firstId));
+  assert.equal(view.current.connections.length, 2);
+  assert.equal(view.current.site, null);
+  assert.notEqual(view.current.connectionId, firstId);
+  assert.equal(await view.storage.loadConnection(firstId), null);
+  assert.equal((await view.storage.loadConnection()).apiKey, edited.apiKey);
+  await act(async () => view.current.switchConnection(secondId));
+  assert.equal(view.current.site.id, '2');
+  assert.equal((await view.storage.loadConnection()).apiKey, second.apiKey);
 });
 
-async function screen({ confirm = async () => true, disconnect = async () => {}, sites = [site] } = {}) {
+test('choosing a site on another connection activates it with the chosen site even when IDs match', async t => {
+  const view = await session(); t.after(view.unmount);
+  const firstId = view.current.connectionId;
+  const second = { ...config, apiKey: 'second-credential' };
+  await act(async () => view.current.saveConnection(second));
+  const secondId = view.current.connectionId;
+  const secondSite = { ...site, name: 'Second site', domain: 'second.test' };
+  await view.cache.replaceSiteCatalog(secondId, [secondSite]);
+  await act(async () => view.current.selectSite(secondSite));
+  const oldSelectSite = view.current.selectSite;
+  await act(async () => view.current.selectSite(site, firstId));
+
+  assert.equal(view.current.connectionId, firstId);
+  assert.equal(view.current.analyticsContext.connectionId, firstId);
+  assert.deepEqual(view.current.site, site);
+  assert.equal((await view.storage.loadConnection()).apiKey, config.apiKey);
+  await act(async () => assert.rejects(oldSelectSite(secondSite), /connection changed/));
+  assert.deepEqual(view.current.site, site);
+
+  await act(async () => view.current.selectSite(secondSite, secondId));
+  assert.equal(view.current.connectionId, secondId);
+  assert.deepEqual(view.current.site, secondSite);
+});
+
+test('manual sync preserves cached selection on failure and clears it after a confirmed empty list', async t => {
+  let online = false;
+  const view = await session({ discover: async () => {
+    if (!online) throw new Error('Offline');
+    return [];
+  } });
+  t.after(view.unmount);
+  const id = view.current.connectionId;
+  const signal = new AbortController().signal;
+  const saved = await view.cache.loadSiteCatalog(id);
+  await act(async () => assert.rejects(view.current.syncSiteCatalog(id, signal), /Offline/));
+  assert.deepEqual(await view.cache.loadSiteCatalog(id), saved);
+  assert.deepEqual(view.current.site, site);
+  online = true;
+  await act(async () => view.current.syncSiteCatalog(id, signal));
+  const empty = await view.cache.loadSiteCatalog(id);
+  assert.deepEqual(empty.sites, []);
+  assert.ok(empty.lastSyncedAtMs !== null);
+  assert.equal(view.current.site, null);
+  assert.equal(await view.cache.loadSelectedSite(id), null);
+});
+
+test('a response sent before connection removal cannot recreate its cache', async t => {
+  let respond;
+  const view = await session({ discover: () => new Promise(resolve => { respond = resolve; }) });
+  t.after(view.unmount);
+  const id = view.current.connectionId;
+  const result = view.current.syncSiteCatalog(id, new AbortController().signal);
+  await act(async () => view.current.removeConnection(id));
+  respond([site]);
+  await assert.rejects(result, /no longer available/);
+  assert.deepEqual((await view.cache.loadSiteCatalog(id)).sites, []);
+});
+
+const firstProfile = { connectionId: localId, mode: config.mode, baseUrl: config.baseUrl };
+async function screen({ confirm = async () => true, removeConnection = async () => {}, switchConnection = async () => {},
+  profiles = [firstProfile], sites = [site] } = {}) {
   const routes = []; let confirmations = 0;
   const router = { dismissTo: path => routes.push(path), navigate: path => routes.push(path), push: path => routes.push(path) };
   const native = Object.fromEntries(['View', 'Text', 'Pressable', 'ActivityIndicator'].map(name => [name, name]));
@@ -136,9 +235,10 @@ async function screen({ confirm = async () => true, disconnect = async () => {},
     './site-row': { SiteRow: 'SiteRow' },
     '@/components/screen': { Screen: ({ children }) => React.createElement('Screen', null, children) },
     '@/features/sites/connection-row': { ConnectionRow: 'ConnectionRow' },
-    '@/features/sites/confirm-connection-removal': { confirmConnectionRemoval: async url => { confirmations++; assert.equal(url, config.baseUrl); return confirm(); } },
+    '@/features/sites/confirm-connection-removal': { confirmConnectionRemoval: async url => { confirmations++; assert.ok(profiles.some(profile => profile.baseUrl === url)); return confirm(); } },
     '@/api/rybbit/client': { getSites: async () => sites },
-    '@/stores/session': { useSession: () => ({ ready: true, serverUrl: config.baseUrl, site, selectSite: async () => {}, disconnect }) },
+    '@/stores/session': { useSession: () => ({ ready: true, serverUrl: config.baseUrl, site, connectionId: localId, connections: profiles,
+      selectSite: async () => {}, removeConnection, switchConnection }) },
   });
   const Screen = load('src/features/onboarding/connections-screen.tsx').default;
   let tree;
@@ -155,7 +255,7 @@ test('connection setup exposes saved connection removal separately from sites', 
 });
 
 test('cancelled confirmation preserves the connection and does not navigate', async () => {
-  const view = await screen({ confirm: async () => false, disconnect: async () => assert.fail('must preserve credentials') });
+  const view = await screen({ confirm: async () => false, removeConnection: async () => assert.fail('must preserve credentials') });
   await act(async () => connectionRow(view).props.onRemove());
   assert.equal(view.confirmations, 1);
   assert.deepEqual(view.routes, []);
@@ -165,7 +265,7 @@ test('cancelled confirmation preserves the connection and does not navigate', as
 test('confirmed local removal blocks duplicates and closes the modal only after completion', async () => {
   let finish; let calls = 0;
   global.fetch = () => assert.fail('must not contact Rybbit during removal');
-  const view = await screen({ disconnect: () => { calls++; return new Promise(resolve => { finish = resolve; }); } });
+  const view = await screen({ removeConnection: () => { calls++; return new Promise(resolve => { finish = resolve; }); } });
   await act(async () => { connectionRow(view).props.onRemove(); connectionRow(view).props.onRemove(); });
   assert.equal(view.confirmations, 1);
   assert.equal(calls, 1);
@@ -179,7 +279,7 @@ test('confirmed local removal blocks duplicates and closes the modal only after 
 
 test('local removal failures retain the screen with an error and allow retry', async () => {
   let calls = 0;
-  const view = await screen({ disconnect: async () => { calls++; throw new Error('disk failure'); } });
+  const view = await screen({ removeConnection: async () => { calls++; throw new Error('disk failure'); } });
   await act(async () => connectionRow(view).props.onRemove());
   assert.deepEqual(view.routes, []);
   assert.match(JSON.stringify(view.tree.toJSON()), /Could not remove the saved connection/);
@@ -245,10 +345,34 @@ test('the real site row is an ordinary dashboard control without destructive acc
   await act(async () => tree.unmount());
 });
 
- test('connection setup opens saved connection for editing and Add opens a blank form', async () => {
+test('connection setup opens saved connection for editing and Add opens a blank form', async () => {
   const view = await screen();
   await act(async () => connectionRow(view).props.onEdit());
   await act(async () => view.tree.root.findByProps({ accessibilityLabel: 'Add connection' }).props.onPress());
-  assert.deepEqual(view.routes, ['/connection-form', { pathname: '/connection-form', params: { action: 'add' } }]);
+  assert.deepEqual(view.routes, [
+    { pathname: '/connection-form', params: { connectionId: localId } },
+    { pathname: '/connection-form', params: { action: 'add' } },
+  ]);
   await view.unmount();
+});
+
+
+test('the connection list renders all profiles and targets the specific row for switch and removal', async t => {
+  const second = { ...firstProfile, connectionId: 'b'.repeat(32), baseUrl: 'https://second.test' };
+  const switched = [];
+  const removed = [];
+  const view = await screen({
+    profiles: [firstProfile, second], switchConnection: async id => { switched.push(id); },
+    removeConnection: async id => { removed.push(id); },
+  }); t.after(view.unmount);
+  const [activeRow, secondRow] = view.tree.root.findAllByType('ConnectionRow');
+  assert.equal(activeRow.props.current, true);
+  assert.equal(secondRow.props.current, false);
+  assert.equal(secondRow.props.serverUrl, second.baseUrl);
+  await act(async () => secondRow.props.onRemove());
+  assert.deepEqual(removed, [second.connectionId]);
+  assert.deepEqual(view.routes, []);
+  await act(async () => secondRow.props.onSwitch());
+  assert.deepEqual(switched, [second.connectionId]);
+  assert.deepEqual(view.routes, ['/']);
 });

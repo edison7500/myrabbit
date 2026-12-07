@@ -70,7 +70,7 @@ test('weekly heatmap averages weekday/hour buckets in the analytics timezone and
   ]) assert.throws(() => api.parseHourlyPoints([row], context.timeZone));
 });
 
-const native = Object.fromEntries(['Text', 'View', 'Pressable', 'ScrollView'].map(name => [name, name]));
+const native = Object.fromEntries(['Text', 'View', 'Pressable', 'ScrollView', 'ActivityIndicator'].map(name => [name, name]));
 native.StyleSheet = { create: s => s, absoluteFill: {}, hairlineWidth: 1 };
 const Picker = Object.assign(({ children, ...props }) => React.createElement('Picker', props, children), { Item: 'PickerItem' });
 const routes = [];
@@ -83,7 +83,7 @@ const mocks = {
   '@/components/screen': { Screen: ({ description, sections = [] }) => React.createElement('Screen', null, description, sections.map(section => React.createElement('Section', { key: section.key }, section.header, section.content))) },
   '@/stores/session': { useSession: () => ({ analyticsContext: context, site: { id: context.siteId, name: 'Site', domain: 'site.test' }, dateRange: context.dateRange, timeZone: context.timeZone, selectDateRange: () => {} }) },
   '@expo/ui': { Host: 'Host', Picker },
-  'lucide-react-native': Object.fromEntries(['ChartNoAxesColumn', 'Globe', 'Laptop', 'FileText', 'ChevronRight', 'MousePointerClick', 'AppWindow', 'ArrowUpRight', 'Bot', 'Circle', 'CircleDot', 'Code2', 'Compass', 'Cpu', 'Flame', 'Gamepad2', 'Grid2X2', 'Mail', 'MessagesSquare', 'Monitor', 'MonitorSmartphone', 'Orbit', 'Play', 'Rss', 'ScanLine', 'Search', 'Shield', 'Smartphone', 'Tablet', 'Terminal', 'Tv', 'Watch'].map(name => [name, name])),
+  'lucide-react-native': Object.fromEntries(['ChartNoAxesColumn', 'Globe', 'Laptop', 'FileText', 'ChevronDown', 'ChevronRight', 'MousePointerClick', 'AppWindow', 'ArrowUpRight', 'Bot', 'Circle', 'CircleDot', 'Code2', 'Compass', 'Cpu', 'Flame', 'Gamepad2', 'Grid2X2', 'Mail', 'MessagesSquare', 'Monitor', 'MonitorSmartphone', 'Orbit', 'Play', 'Rss', 'ScanLine', 'Search', 'Shield', 'Smartphone', 'Tablet', 'Terminal', 'Tv', 'Watch'].map(name => [name, name])),
   '@/components/loading-skeleton': { LoadingSkeleton: props => React.createElement('Skeleton', props) },
   '@/storage/connection': { loadConnection: async () => null },
 };
@@ -147,7 +147,7 @@ test('all ranking previews cap at five and chevrons open the selected category',
   let tree;
   await act(async () => { tree = create(React.createElement(ExploreCharts, { context, loadRanking, loadWeekly: async () => [{ day: 0, hour: 1, metrics: { users: 4, pageviews: 10 } }] })); });
   t.after(async () => { await act(async () => tree.unmount()); });
-  const rows = kind => tree.root.findAllByType('View').filter(node => (node.props.accessibilityLabel || '').startsWith(`${kind}-`));
+  const rows = kind => tree.root.findAll(node => (node.props.accessibilityLabel || '').startsWith(`${kind}-`));
   for (const [title, kind, section] of [['Content', 'pathname', 'content'], ['Technology', 'browser', 'technology'], ['Locations', 'country', 'locations'], ['Events', 'custom', 'events']]) {
     assert.equal(rows(kind).length, 5);
     const heading = tree.root.findByProps({ accessibilityLabel: `See all ${title}` });
@@ -165,6 +165,48 @@ test('all ranking previews cap at five and chevrons open the selected category',
   assert.equal(routes.length, 5);
 });
 
+test('expanding a custom event lazily loads its property shares and cancels an event that closes', async t => {
+  const { ExploreCharts } = createLoader(mocks)('src/features/explore/explore-charts.tsx');
+  const stale = deferred();
+  const calls = [];
+  const ref = React.createRef();
+  const items = [{ value: 'project_view', count: 20 }, { value: 'search', count: 10 }];
+  const props = {
+    context, ref,
+    loadRanking: async (_, kind) => kind === 'custom' ? { items, totalCount: 2, nextPage: null } : { items: [], totalCount: 0, nextPage: null },
+    loadWeekly: async () => [],
+    loadEventProperties: async (query, event, signal) => {
+      calls.push({ query, event, signal });
+      return event === 'project_view' ? stale.promise : [
+        { propertyKey: 'device', propertyValue: 'desktop', count: 1 },
+        { propertyKey: 'source', propertyValue: 'external', count: 1 },
+        { propertyKey: 'source', propertyValue: 'home', count: 4 },
+      ];
+    },
+  };
+  let tree;
+  await act(async () => { tree = create(React.createElement(ExploreCharts, props)); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const row = (name, count) => tree.root.findByProps({ accessibilityLabel: `${name}, ${count} events` });
+  assert.equal(calls.length, 0);
+  await act(async () => row('project_view', 20).props.onPress());
+  assert.equal(row('project_view', 20).props.accessibilityState.expanded, true);
+  assert.match(text(tree.toJSON()), /Loading event properties/);
+  await act(async () => row('search', 10).props.onPress());
+  assert.equal(calls[0].signal.aborted, true);
+  assert.equal(row('project_view', 20).props.accessibilityState.expanded, false);
+  assert.equal(row('search', 10).props.accessibilityState.expanded, true);
+  assert.match(text(tree.toJSON()), /sourcehome480%external120%devicedesktop1100%/);
+
+  await act(async () => stale.resolve([{ propertyKey: 'stale', propertyValue: 'ignored', count: 2 }]));
+  assert.doesNotMatch(text(tree.toJSON()), /ignored/);
+  await act(async () => { await ref.current.refresh(); });
+  assert.deepEqual(calls.map(call => [call.query, call.event]), [[context, 'project_view'], [context, 'search'], [context, 'search']]);
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Events: Outbound' }).props.onPress());
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Events: Custom Events' }).props.onPress());
+  assert.equal(row('search', 10).props.accessibilityState.expanded, false);
+});
+
 native.FlatList = ({ data, renderItem, ListHeaderComponent, ListFooterComponent, ...props }) => React.createElement('FlatList', props,
   ListHeaderComponent, data.map((item, index) => React.createElement(React.Fragment, { key: item.value }, renderItem({ item, index }))), ListFooterComponent);
 
@@ -173,8 +215,8 @@ test('Technology previews and detail lists share item icons for each category', 
   const { ExploreCharts } = load('src/features/explore/explore-charts.tsx');
   const Detail = load('src/features/explore/chart-detail-screen.tsx').default;
   const choices = [
-    ['Browsers', 'browser', 'IE11', 'Orbit'], ['Devices', 'device_type', 'mobile', 'Smartphone'],
-    ['Operating Systems', 'operating_system', 'Windows 11', 'SvgXml'], ['Screen Dimensions', 'dimensions', '1920x1080', 'ScanLine'],
+    ['Browsers', 'browser', 'Edge', 'SvgXml'], ['Devices', 'device_type', 'mobile', 'Smartphone'],
+    ['Operating Systems', 'operating_system', 'Ubuntu', 'SvgXml'], ['Screen Dimensions', 'dimensions', '1920x1080', 'ScanLine'],
   ];
   const loadRanking = async (query, kind) => {
     const choice = choices.find(([, value]) => value === kind);
@@ -196,6 +238,134 @@ test('Technology previews and detail lists share item icons for each category', 
       assert.equal(row.props.accessible, true);
     }
   }
+});
+
+test('browser version disclosures in the preview load independently of browser filters', async t => {
+  const { ExploreCharts } = createLoader(mocks)('src/features/explore/explore-charts.tsx');
+  const pending = [];
+  const requests = [];
+  const selections = [];
+  const items = {
+    browser: [{ value: 'Chrome', count: 12 }, { value: 'Firefox', count: 5 }, { value: 'Safari', count: 2 }],
+    device_type: [{ value: 'Mobile', count: 4 }],
+  };
+  const loadRanking = async (_, kind) => ({
+    items: items[kind] ?? [], totalCount: items[kind]?.length ?? 0, nextPage: null,
+  });
+  const loadTechnologyDetails = async (query, kind, value, signal) => {
+    requests.push({ query, kind, value, signal });
+    if (value === 'Chrome') {
+      const request = deferred();
+      pending.push(request);
+      return request.promise;
+    }
+    return value === 'Firefox' ? [{ value: 'Firefox 132', count: 3, percentage: 60 }] : [];
+  };
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(ExploreCharts, {
+      context, loadRanking, loadTechnologyDetails, loadWeekly: async () => [],
+      onBrowserSelect: value => selections.push(value),
+    }));
+  });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const byLabel = accessibilityLabel => tree.root.findByProps({ accessibilityLabel });
+  const press = async label => { await act(async () => byLabel(label).props.onPress()); };
+
+  assert.equal(requests.length, 0);
+  await press('Expand Chrome versions');
+  assert.equal(byLabel('Collapse Chrome versions').props.accessibilityState.expanded, true);
+  assert.match(text(tree.toJSON()), /Loading.*versions/i);
+  assert.deepEqual(selections, []);
+  await press('Chrome, 12 sessions');
+  assert.deepEqual(selections, ['Chrome']);
+  assert.equal(requests.length, 1);
+
+  await press('Expand Firefox versions');
+  assert.ok(byLabel('Firefox 132, 3 sessions'));
+  assert.equal(byLabel('Collapse Firefox versions').props.accessibilityState.expanded, true);
+  assert.equal(byLabel('Collapse Chrome versions').props.accessibilityState.expanded, true);
+  assert.equal(requests[0].signal.aborted, false);
+  await press('Collapse Chrome versions');
+  assert.equal(requests[0].signal.aborted, true);
+  await act(async () => pending[0].resolve([{ value: 'stale Chrome version', count: 3, percentage: 25 }]));
+  assert.doesNotMatch(text(tree.toJSON()), /stale Chrome version/);
+  assert.ok(byLabel('Firefox 132, 3 sessions'));
+
+  await press('Expand Chrome versions');
+  await press('Technology: Devices');
+  assert.equal(requests[2].signal.aborted, true);
+  await act(async () => pending[1].resolve([{ value: 'stale category version', count: 3, percentage: 25 }]));
+  assert.doesNotMatch(text(tree.toJSON()), /stale category version/);
+  assert.equal(byLabel('Mobile, 4 sessions').props.onPress, undefined);
+  await press('Technology: Browsers');
+  assert.equal(byLabel('Expand Firefox versions').props.accessibilityState.expanded, false);
+  await press('Expand Safari versions');
+  assert.match(text(tree.toJSON()), /No version data for this range/);
+  assert.deepEqual(requests.map(({ query, kind, value }) => [query, kind, value]), [
+    [context, 'browser', 'Chrome'], [context, 'browser', 'Firefox'], [context, 'browser', 'Chrome'],
+    [context, 'browser', 'Safari'],
+  ]);
+});
+
+test('operating-system detail preserves sibling versions, retries failures and clears old reporting scopes', async t => {
+  let activeContext = context;
+  const Detail = createLoader({
+    ...mocks,
+    '@/stores/session': {
+      useSession: () => ({ ...mocks['@/stores/session'].useSession(), analyticsContext: activeContext }),
+    },
+  })('src/features/explore/chart-detail-screen.tsx').default;
+  const loadRanking = async () => ({
+    items: [{ value: 'Windows', count: 12 }, { value: 'Linux', count: 5 }, { value: 'Android', count: 3 }],
+    totalCount: 3,
+    nextPage: null,
+  });
+  const requests = [];
+  const stale = deferred();
+  let windowsFailed = false;
+  const loadTechnologyDetails = async (query, kind, value, signal) => {
+    requests.push({ query, kind, value, signal });
+    if (value === 'Android') return stale.promise;
+    if (value === 'Windows' && !windowsFailed) {
+      windowsFailed = true;
+      throw new Error('Version lookup unavailable');
+    }
+    return value === 'Windows' ? [{ value: 'Windows 10/11', count: 12, percentage: 100 }]
+      : [{ value: 'Linux ', count: 3, percentage: 60 }];
+  };
+  const renderDetail = () => React.createElement(Detail, {
+    section: 'technology', kind: 'operating_system', loadRanking, loadTechnologyDetails,
+  });
+  let tree;
+  await act(async () => { tree = create(renderDetail()); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const byLabel = accessibilityLabel => tree.root.findByProps({ accessibilityLabel });
+  const press = async label => { await act(async () => byLabel(label).props.onPress()); };
+
+  assert.equal(requests.length, 0);
+  await press('Windows, 12 sessions');
+  assert.equal(byLabel('Windows, 12 sessions').props.accessibilityState.expanded, true);
+  assert.match(text(tree.toJSON()), /Version lookup unavailable/);
+  await press('Linux, 5 sessions');
+  assert.ok(byLabel('Linux, 3 sessions'));
+  await press('Retry versions of Windows');
+  assert.ok(byLabel('Windows 10/11, 12 sessions'));
+  assert.ok(byLabel('Linux, 3 sessions'));
+  assert.doesNotMatch(text(tree.toJSON()), /Version lookup unavailable/);
+  await press('Android, 3 sessions');
+  const oldRequest = requests.at(-1);
+
+  activeContext = { ...context, filters: [{ parameter: 'country', type: 'equals', value: ['DE'] }] };
+  await act(async () => tree.update(renderDetail()));
+  assert.equal(oldRequest.signal.aborted, true);
+  await act(async () => stale.resolve([{ value: 'Android stale version', count: 3, percentage: 100 }]));
+  assert.doesNotMatch(text(tree.toJSON()), /Android stale version|Windows 10\/11/);
+  assert.equal(byLabel('Android, 3 sessions').props.accessibilityState.expanded, false);
+  assert.deepEqual(requests.map(({ query, kind, value }) => [query, kind, value]), [
+    [context, 'operating_system', 'Windows'], [context, 'operating_system', 'Linux'],
+    [context, 'operating_system', 'Windows'], [context, 'operating_system', 'Android'],
+  ]);
 });
 
 test('Content previews all five tabs with five rows and opens the active tab in a complete detail list', async t => {

@@ -1,6 +1,6 @@
 import { buildAnalyticsContextQuery, buildAnalyticsSnapshotQuery, type AnalyticsQueryContext, type AnalyticsSnapshot } from './analytics-context';
+import { getAnalyticsConnection } from './client';
 import { request } from './request';
-import { loadConnection } from '@/storage/connection';
 
 export const exploreDimensions = ['referrer', 'pathname', 'page_title', 'entry_page', 'exit_page', 'hostname', 'browser', 'device_type', 'operating_system', 'dimensions', 'country', 'region', 'city', 'language', 'timezone'] as const;
 export type ExploreDimension = (typeof exploreDimensions)[number];
@@ -26,7 +26,7 @@ export type BreakdownPage = {
 
 export type BreakdownQuery = {
   context: AnalyticsQueryContext;
-  dimension: ExploreDimension;
+  dimension: ExploreDimension | 'event_name' | 'browser_version' | 'operating_system_version';
   page?: number;
   limit?: number;
 };
@@ -65,8 +65,8 @@ function parseItem(value: unknown): BreakdownItem {
     percentage,
     ...(item.hostname === undefined ? {} : { hostname: item.hostname }),
     ...(item.pageviews === undefined ? {} : { pageviews: optionalNonNegative(item.pageviews, 'pageviews')! }),
-    ...(item.pageviews_percentage === undefined ? {} : { pageviewsPercentage: optionalNonNegative(item.pageviews_percentage, 'pageviews percentage')! }),
-    ...(item.bounce_rate === undefined ? {} : { bounceRate: optionalNonNegative(item.bounce_rate, 'bounce rate')! }),
+    ...(item.pageviews_percentage == null ? {} : { pageviewsPercentage: optionalNonNegative(item.pageviews_percentage, 'pageviews percentage')! }),
+    ...(item.bounce_rate == null ? {} : { bounceRate: optionalNonNegative(item.bounce_rate, 'bounce rate')! }),
     ...(item.time_on_page_seconds === undefined ? {} : { timeOnPageSeconds: optionalNonNegative(item.time_on_page_seconds, 'time on page')! }),
   };
 }
@@ -81,9 +81,7 @@ function positiveInteger(value: number, field: string, maximum?: number) {
 export async function getBreakdown({ context, dimension, page = 1, limit = 100 }: BreakdownQuery, signal: AbortSignal, snapshot?: AnalyticsSnapshot): Promise<BreakdownPage> {
   positiveInteger(page, 'page');
   positiveInteger(limit, 'limit', 100);
-  const config = await loadConnection();
-  if (!config) throw new Error('Configure your Rybbit connection first.');
-  if (config.baseUrl !== context.serverUrl) throw new Error('The analytics connection changed. Try again.');
+  const config = await getAnalyticsConnection(context);
 
   const query = snapshot ? buildAnalyticsSnapshotQuery(context, snapshot) : buildAnalyticsContextQuery(context);
   query.set('parameter', dimension);

@@ -55,6 +55,7 @@ export type AnalyticsFilter = {
 };
 
 export type AnalyticsQueryContext = {
+  connectionId?: string | null;
   serverUrl: string;
   siteId: string;
   dateRange: AnalyticsDateRange;
@@ -129,5 +130,6 @@ export function analyticsQueryIdentity(
   for (const [key, value] of Object.entries(parameters).sort(([left], [right]) => left.localeCompare(right))) {
     query.set(key, String(value));
   }
-  return `${context.serverUrl}/api/sites/${encodeURIComponent(context.siteId)}/${resource}?${query}`;
+  const requestUrl = `${context.serverUrl}/api/sites/${encodeURIComponent(context.siteId)}/${resource}?${query}`;
+  return context.connectionId ? `${requestUrl}#${context.connectionId}` : requestUrl;
 }

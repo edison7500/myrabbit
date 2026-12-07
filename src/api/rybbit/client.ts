@@ -1,5 +1,6 @@
 import { request } from './request';
 import { loadConnection } from '@/storage/connection';
+import type { ConnectionConfig } from '@/storage/connection-config';
 import { analyticsBucket } from './date-range';
 import { buildAnalyticsContextQuery, buildAnalyticsSnapshotQuery, buildPreviousAnalyticsContextQuery, type AnalyticsQueryContext, type AnalyticsSnapshot } from './analytics-context';
 
@@ -19,14 +20,27 @@ async function connection() {
   return config;
 }
 
-async function analyticsConnection(context: AnalyticsQueryContext) {
+export async function getAnalyticsConnection({ serverUrl, connectionId }: Pick<AnalyticsQueryContext, 'serverUrl' | 'connectionId'>) {
   const config = await connection();
-  if (config.baseUrl !== context.serverUrl) throw new Error('The analytics connection changed. Try again.');
+  if (config.baseUrl !== serverUrl || (connectionId != null && config.connectionId !== connectionId)) {
+    throw new Error('The analytics connection changed. Try again.');
+  }
   return config;
 }
 
-export async function getSites(signal: AbortSignal): Promise<Site[]> {
+export async function getSites(signal: AbortSignal, connectionId?: string | null): Promise<Site[]> {
   const config = await connection();
+  if (connectionId != null && config.connectionId !== connectionId) throw new Error('The connection changed. Try again.');
+  return discoverSites(config, signal);
+}
+
+export async function getSitesForConnection(connectionId: string, signal: AbortSignal): Promise<Site[]> {
+  const config = await loadConnection(connectionId);
+  if (config?.connectionId !== connectionId) throw new Error('This saved connection is no longer available.');
+  return discoverSites(config, signal);
+}
+
+async function discoverSites(config: ConnectionConfig, signal: AbortSignal): Promise<Site[]> {
   const organizations = await request(config, '/organizations', signal);
   if (!Array.isArray(organizations)) throw new Error('Unexpected organization list from Rybbit.');
   const groups = await Promise.all(organizations.map(async (value) => {
@@ -45,7 +59,7 @@ export async function getSites(signal: AbortSignal): Promise<Site[]> {
 }
 
 export async function getOverview(context: AnalyticsQueryContext, signal: AbortSignal, now?: Date): Promise<Overview> {
-  const config = await analyticsConnection(context);
+  const config = await getAnalyticsConnection(context);
   const query = buildAnalyticsContextQuery(context, now);
   const response = object(await request(config, `/sites/${encodeURIComponent(context.siteId)}/overview?${query}`, signal));
   return parseOverview(response);
@@ -54,7 +68,7 @@ export async function getOverview(context: AnalyticsQueryContext, signal: AbortS
 export async function getPreviousOverview(context: AnalyticsQueryContext, signal: AbortSignal, now?: Date): Promise<Overview | null> {
   const query = buildPreviousAnalyticsContextQuery(context, now);
   if (!query) return null;
-  const config = await analyticsConnection(context);
+  const config = await getAnalyticsConnection(context);
   const response = object(await request(config, `/sites/${encodeURIComponent(context.siteId)}/overview?${query}`, signal));
   return parseOverview(response);
 }
@@ -73,7 +87,7 @@ function parseOverview(response: Record<string, unknown>): Overview {
 }
 
 export async function getTraffic(context: AnalyticsQueryContext, signal: AbortSignal, snapshot?: AnalyticsSnapshot): Promise<TrafficPoint[]> {
-  const config = await analyticsConnection(context);
+  const config = await getAnalyticsConnection(context);
   const query = snapshot ? buildAnalyticsSnapshotQuery(context, snapshot) : buildAnalyticsContextQuery(context);
   query.set('bucket', analyticsBucket(context.dateRange));
   const response = object(await request(config, `/sites/${encodeURIComponent(context.siteId)}/overview/time-series?${query}`, signal));

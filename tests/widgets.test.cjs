@@ -41,7 +41,7 @@ function synchronization(api = {}, bridgeOverride) {
     },
   })('src/features/widgets/widget-sync.ts');
   function activate(query = context(), selected = site) {
-    sync.setWidgetContext(query.serverUrl, selected, query.timeZone);
+    sync.setWidgetContext(query.serverUrl, selected, query.timeZone, query.connectionId);
     sync.setWidgetDateRange(query.dateRange);
     return result(query, selected);
   }
@@ -107,6 +107,18 @@ test('widget contexts distinguish connection, site and analytics timezone', () =
   assert.notEqual(widgetContextKey('https://first.test', '1', 'UTC'), widgetContextKey('https://second.test', '1', 'UTC'));
   assert.notEqual(widgetContextKey('https://first.test', '1', 'UTC'), widgetContextKey('https://first.test', '2', 'UTC'));
   assert.notEqual(widgetContextKey('https://first.test', '1', 'UTC'), widgetContextKey('https://first.test', '1', 'Asia/Hong_Kong'));
+});
+
+test('the widget accepts updates only from the selected profile when the server and site are shared', async () => {
+  const sync = synchronization();
+  const current = context({ connectionId: 'a'.repeat(32) });
+  const previous = context({ connectionId: 'b'.repeat(32) });
+  const result = sync.activate(current);
+  await sync.syncDashboardWidget(sync.result(previous));
+  assert.deepEqual(sync.writes, []);
+  await sync.syncDashboardWidget(result);
+  assert.equal(sync.writes.length, 1);
+  assert.equal(sync.writes[0].key, widgetContextKey(current.serverUrl, site.id, 'UTC', current.connectionId));
 });
 
 test('widget date range honors supported presets and caps longer selections at seven inclusive days', () => {
@@ -398,10 +410,12 @@ test('widget refresh credential uses the dedicated device-only Keychain group an
   const serverUrl = 'https://analytics.test';
   const stale = saveWidgetRefreshCredential('current', serverUrl, () => active);
   active = false;
-  pending.resolve({ baseUrl: serverUrl, apiKey: 'fixture-key' });
+  const connectionId = 'a'.repeat(32);
+  pending.resolve({ baseUrl: serverUrl, apiKey: 'fixture-key', connectionId });
   assert.equal(await stale, false);
   assert.deepEqual(writes, []);
-  assert.equal(await saveWidgetRefreshCredential('current', serverUrl, () => true), true);
+  assert.equal(await saveWidgetRefreshCredential('current', serverUrl, () => true, 'b'.repeat(32)), false);
+  assert.equal(await saveWidgetRefreshCredential('current', serverUrl, () => true, connectionId), true);
   assert.equal(await saveWidgetRefreshCredential('other', serverUrl, () => true), false);
   assert.equal(writes.length, 1);
   const [[key, payload, options]] = writes;

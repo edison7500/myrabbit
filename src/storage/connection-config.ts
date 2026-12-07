@@ -1,7 +1,18 @@
 export const CLOUD_URL = 'https://app.rybbit.io';
 export type HostingMode = 'cloud' | 'self-host';
 export type ConnectionConfig = { mode: HostingMode; baseUrl: string; apiKey: string };
-export type SavedConnection = ConnectionConfig & { connectionId: string | null };
+export type ConnectionProfile = Omit<ConnectionConfig, 'apiKey'> & { connectionId: string };
+export type SavedConnection = ConnectionProfile & { apiKey: string };
+export type ConnectionProfiles = {
+  connections: ConnectionProfile[];
+  activeConnectionId: string | null;
+  legacyConnectionId: string | null;
+};
+
+export function connectionProfile(config: Omit<ConnectionConfig, 'apiKey'>, connectionId: string): ConnectionProfile {
+  const { mode, baseUrl } = config;
+  return { connectionId, mode, baseUrl: mode === 'cloud' ? CLOUD_URL : normalizeServerUrl(baseUrl) };
+}
 
 export function createConnectionId(): string {
   const bytes = new Uint8Array(16);

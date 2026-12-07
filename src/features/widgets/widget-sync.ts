@@ -15,8 +15,8 @@ let savedFavicon: string | undefined;
 let faviconRequest: AbortController | undefined;
 let registeredRevision: number | undefined;
 
-export function setWidgetContext(serverUrl: string | null, site: Site | null, timeZone: string) {
-  const next = serverUrl && site ? widgetContextKey(serverUrl, site.id, timeZone) : null;
+export function setWidgetContext(serverUrl: string | null, site: Site | null, timeZone: string, connectionId?: string | null) {
+  const next = serverUrl && site ? widgetContextKey(serverUrl, site.id, timeZone, connectionId) : null;
   activeContext = next;
   revision++;
   rangeRequest?.abort();
@@ -48,11 +48,12 @@ export function setWidgetDateRange(range: AnalyticsDateRange, selection?: { cont
 
 export function currentWidgetRevision() { return revision; }
 
-async function registerWidgetRefresh(context: string, serverUrl: string, version: number) {
+async function registerWidgetRefresh(contextKey: string, context: AnalyticsQueryContext, version: number) {
   if (!widgetBridge?.refreshRegistration || registeredRevision === version) return;
   registeredRevision = version;
   try {
-    const saved = await saveWidgetRefreshCredential(context, serverUrl, () => revision === version && activeContext === context);
+    const saved = await saveWidgetRefreshCredential(contextKey, context.serverUrl,
+      () => revision === version && activeContext === contextKey, context.connectionId);
     if (!saved && registeredRevision === version) registeredRevision = undefined;
   } catch {
     // Analytics and the existing snapshot remain available if Keychain sharing fails.
@@ -101,7 +102,7 @@ export function syncDashboardWidget(result: DashboardResult) {
 
 async function syncWidget(context: AnalyticsQueryContext, site: Site, signal: AbortSignal, version: number, dashboard?: DashboardResult) {
   if (!widgetBridge || site.id !== context.siteId) return;
-  const key = widgetContextKey(context.serverUrl, context.siteId, context.timeZone);
+  const key = widgetContextKey(context.serverUrl, context.siteId, context.timeZone, context.connectionId);
   if (activeContext !== key || revision !== version || signal.aborted) return;
   const range = widgetDateRange(context.dateRange);
   if (!range || !sameDateRange(range, selectedDateRange)) return;
@@ -137,7 +138,7 @@ async function syncWidget(context: AnalyticsQueryContext, site: Site, signal: Ab
     if (snapshot) {
       widgetBridge.setContext(key);
       widgetBridge.writeSnapshot(key, JSON.stringify(snapshot));
-      void registerWidgetRefresh(key, context.serverUrl, version);
+      void registerWidgetRefresh(key, context, version);
       void syncFavicon(key, context.serverUrl, site.domain.trim(), version);
     }
   } catch {

@@ -18,16 +18,30 @@ const load = createLoader({
   '@/components/loading-skeleton': { LoadingSkeleton: 'LoadingSkeleton' },
 });
 const { getAnalyticsItemIcon, AnalyticsItemIcon } = load('src/components/analytics-item-icon.tsx');
+const { browserLogos } = load('assets/icons/browser-logos/logos.ts');
 const { devicon } = load('assets/icons/devicon/logos.ts');
 
 test('technology icons normalize browser aliases and versioned names with stable fallbacks', () => {
   for (const [value, expected, logo] of [
     [' Chrome ', 'CircleDot', devicon.chrome], ['Mobile_Chrome', 'CircleDot', devicon.chrome],
-    ['Chromium', 'CircleDot'], ['CriOS', 'CircleDot', devicon.chrome],
-    ['Mobile Safari', 'Compass', devicon.safari], ['WebKit', 'Compass'], ['FxiOS', 'Flame', devicon.firefox],
-    ['IE', 'Orbit'], ['IE11', 'Orbit'], ['MSIE', 'Orbit'], ['Internet Explorer', 'Orbit'], ['IEMobile', 'Orbit'],
-    ['Edge Chromium', 'Globe'], ['Opera', 'Circle', devicon.opera], ['Brave (Chromium)', 'Shield'],
-    ['Samsung Internet', 'Orbit'], ['', 'AppWindow'], ['Unknown browser', 'AppWindow'],
+    ['Chromium', 'CircleDot', browserLogos.chromium], ['CriOS', 'CircleDot', devicon.chrome],
+    ['Mobile Safari', 'Compass', devicon.safari], ['Mobile Firefox', 'Flame', devicon.firefox], ['FxiOS', 'Flame', devicon.firefox],
+    ['WebKit', 'Compass', browserLogos.webkit],
+    ['Edge', 'Globe', browserLogos.edge], ['Edge Chromium', 'Globe', browserLogos.edge],
+    ['EdgiOS', 'Globe', browserLogos.edge], ['Edge WebView2', 'Globe', browserLogos.edge],
+    ['DuckDuckGo', 'Search', browserLogos.duckDuckGo], ['DuckDuckGo Privacy Browser', 'Search', browserLogos.duckDuckGo],
+    ['GSA', 'Search', devicon.google], ['Google Search App', 'Search', devicon.google],
+    ['Android Browser', 'Bot', devicon.android], ['Android System WebView', 'Bot', devicon.android],
+    ['Chrome WebView', 'CircleDot', devicon.chrome],
+    ['UCBrowser', 'AppWindow', browserLogos.ucBrowser], ['UC-Browser 15', 'AppWindow', browserLogos.ucBrowser],
+    ['IE11', 'Orbit', browserLogos.internetExplorer], ['MSIE', 'Orbit', browserLogos.internetExplorer],
+    ['Internet Explorer', 'Orbit', browserLogos.internetExplorer], ['IEMobile', 'Orbit', browserLogos.internetExplorer],
+    ['Opera', 'Circle', devicon.opera], ['Opera GX', 'Circle', browserLogos.operaGx],
+    ['Brave (Chromium)', 'Shield', browserLogos.brave], ['Samsung  Internet', 'Orbit', browserLogos.samsungInternet],
+    ['Vivaldi', 'AppWindow', browserLogos.vivaldi], ['YandexBrowser', 'AppWindow', browserLogos.yandex],
+    ['Arc Search', 'AppWindow', browserLogos.arc], ['WeChat (Mobile Safari)', 'MessagesSquare', browserLogos.weChat],
+    ['Firefox Focus', 'Flame', browserLogos.firefoxFocus], ['Tor Browser (Firefox)', 'Shield', browserLogos.tor],
+    ['', 'AppWindow'], ['Unknown browser', 'AppWindow'], ['Edgewood', 'AppWindow'], ['Arcade', 'AppWindow'],
   ]) {
     const [icon, brand] = getAnalyticsItemIcon('browser', value);
     assert.equal(icon, expected, value);
@@ -38,8 +52,15 @@ test('technology icons normalize browser aliases and versioned names with stable
   ]) assert.deepEqual(getAnalyticsItemIcon('device_type', value), [expected], value);
   for (const [value, expected, logo] of [
     ['Windows11', 'Grid2X2', devicon.windows], ['Mac OS X', 'Laptop', devicon.apple],
-    ['iOS', 'Smartphone', devicon.apple], ['Android', 'Bot', devicon.android], ['Ubuntu', 'Terminal', devicon.linux],
-    ['Chrome_OS', 'AppWindow'], ['', 'Cpu'], ['Unknown OS', 'Cpu'],
+    ['iOS', 'Smartphone', devicon.apple], ['Android', 'Bot', devicon.android],
+    ['Chrome_OS', 'AppWindow', devicon.chrome], ['Chromium OS', 'AppWindow', browserLogos.chromium],
+    ['Ubuntu Touch', 'Terminal', devicon.ubuntu], ['Debian GNU/Linux', 'Terminal', devicon.debian],
+    ['Fedora Linux', 'Terminal', devicon.fedora], ['CentOS', 'Terminal', devicon.centOs],
+    ['RedHat', 'Terminal', devicon.redHat], ['Arch Linux', 'Terminal', devicon.archLinux],
+    ['Gentoo', 'Terminal', devicon.gentoo], ['SUSE', 'Terminal', devicon.openSuse],
+    ['Raspbian', 'Terminal', devicon.raspberryPi], ['Linux Mint', 'Terminal', devicon.linuxMint],
+    ['NixOS', 'Terminal', devicon.nixOs], ['Rocky Linux', 'Terminal', devicon.rockyLinux],
+    ['Linux', 'Terminal', devicon.linux], ['', 'Cpu'], ['Unknown OS', 'Cpu'],
   ]) {
     const [icon, brand] = getAnalyticsItemIcon('operating_system', value);
     assert.equal(icon, expected, value);

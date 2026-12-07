@@ -9,8 +9,10 @@ const metrics = [
   ['pages_per_session', 'Pages per Session'], ['bounce_rate', 'Bounce Rate'], ['session_duration', 'Session Duration'],
 ] as const;
 
-export function widgetContextKey(serverUrl: string, siteId: string, timeZone: string) {
-  return JSON.stringify([serverUrl, siteId, timeZone]);
+export function widgetContextKey(serverUrl: string, siteId: string, timeZone: string, connectionId?: string | null) {
+  const context = [serverUrl, siteId, timeZone];
+  if (connectionId) context.push(connectionId);
+  return JSON.stringify(context);
 }
 
 export function widgetReportDate(timeZone: string, now = new Date()) {

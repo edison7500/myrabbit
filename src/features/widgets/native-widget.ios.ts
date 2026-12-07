@@ -6,9 +6,10 @@ import type { WidgetBridge } from './widget-types';
 // Expo Go can still open the app; widgets require a new native build.
 export const widgetBridge = requireOptionalNativeModule<WidgetBridge>('MyRabbitWidgets');
 
-export async function saveWidgetRefreshCredential(context: string, serverUrl: string, isCurrent: () => boolean) {
+export async function saveWidgetRefreshCredential(context: string, serverUrl: string, isCurrent: () => boolean, connectionId?: string | null) {
   const connection = await loadConnection();
-  if (!isCurrent() || connection?.baseUrl !== serverUrl || !connection.apiKey.trim()) return false;
+  if (!isCurrent() || connection?.baseUrl !== serverUrl || !connection.apiKey.trim() ||
+      (connectionId != null && connection.connectionId !== connectionId)) return false;
   const registration = widgetBridge?.refreshRegistration?.(context);
   if (!registration) return false;
   setItem('myrabbit.widget-refresh.v1', JSON.stringify({ id: registration.id, serverUrl, apiKey: connection.apiKey }), {
