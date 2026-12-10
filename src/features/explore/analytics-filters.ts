@@ -1,6 +1,7 @@
 import type { AnalyticsFilter } from '@/api/rybbit/analytics-context';
+import type { AcquisitionDimension } from '@/api/rybbit/breakdown';
 
-export type ClickFilterParameter = 'referrer' | 'browser';
+export type ClickFilterParameter = AcquisitionDimension | 'browser';
 
 // One value per dimension; clicking another value replaces that dimension.
 // Keep unrelated filters intact so dimensions compose on the server.

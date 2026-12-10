@@ -5,6 +5,9 @@ import { request } from './request';
 export const exploreDimensions = ['referrer', 'pathname', 'page_title', 'entry_page', 'exit_page', 'hostname', 'browser', 'device_type', 'operating_system', 'dimensions', 'country', 'region', 'city', 'language', 'timezone'] as const;
 export type ExploreDimension = (typeof exploreDimensions)[number];
 
+export const acquisitionDimensions = ['referrer', 'channel', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'] as const;
+export type AcquisitionDimension = (typeof acquisitionDimensions)[number];
+
 export type BreakdownItem = {
   value: string;
   count: number;
@@ -26,7 +29,7 @@ export type BreakdownPage = {
 
 export type BreakdownQuery = {
   context: AnalyticsQueryContext;
-  dimension: ExploreDimension | 'event_name' | 'browser_version' | 'operating_system_version';
+  dimension: ExploreDimension | AcquisitionDimension | 'event_name' | 'browser_version' | 'operating_system_version';
   page?: number;
   limit?: number;
 };
@@ -50,9 +53,11 @@ function optionalNonNegative(value: unknown, field: string) {
   return number;
 }
 
-function parseItem(value: unknown): BreakdownItem {
-  const item = object(value);
-  if (typeof item.value !== 'string') throw new Error('Unexpected breakdown value from Rybbit.');
+function parseItem(raw: unknown, isUtm: boolean): BreakdownItem {
+  const item = object(raw);
+  // Rybbit's ClickHouse result parser can coerce numeric-looking UTM values.
+  const value = isUtm && typeof item.value === 'number' && Number.isFinite(item.value) ? String(item.value) : item.value;
+  if (typeof value !== 'string') throw new Error('Unexpected breakdown value from Rybbit.');
   const count = finiteNumber(item.count, 'count');
   const percentage = finiteNumber(item.percentage, 'percentage');
   if (!Number.isInteger(count) || count < 0 || percentage < 0 || percentage > 100) {
@@ -60,7 +65,7 @@ function parseItem(value: unknown): BreakdownItem {
   }
   if (item.hostname !== undefined && typeof item.hostname !== 'string') throw new Error('Unexpected breakdown hostname from Rybbit.');
   return {
-    value: item.value,
+    value,
     count,
     percentage,
     ...(item.hostname === undefined ? {} : { hostname: item.hostname }),
@@ -93,7 +98,8 @@ export async function getBreakdown({ context, dimension, page = 1, limit = 100 }
     !Number.isInteger(payload.totalCount) || payload.totalCount < 0) {
     throw new Error('Unexpected breakdown response from Rybbit.');
   }
-  const items = payload.data.map(parseItem);
+  const isUtm = dimension.startsWith('utm_');
+  const items = payload.data.map(item => parseItem(item, isUtm));
   const fetchedThrough = (page - 1) * limit + items.length;
   return {
     items,

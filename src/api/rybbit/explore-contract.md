@@ -99,7 +99,7 @@ Web 分页规则：累加返回页的原始行数，达到最后一页 `totalCou
 - Web 默认紧凑数字格式，悬停显示完整 count；百分比悬停显示一位小数。移动端可以适配交互，但必须可访问完整原始 count；条宽不是用户占比这一新指标。
 - Pages 可以适配长文本布局，但原始 pathname 必须保留用于键、可访问性和未来筛选。Browsers 的 `Chrome`、`Mobile Chrome` 等不合并。
 - Country 展示采用 `new Intl.DisplayNames(['en'], { type: 'region' })`，传入大写代码；原始 value 不改。不同运行时 ICU 名称可能有展示差异，先保留代码并在对照时记录，不能改变分组。
-- Web 点击行会切换该 parameter + 原始 value 的 equals filter。MyRabbit 已为来源和浏览器预览/完整列表接入此交互：不同维度组合，同一维度替换，再次点击同一值取消；其他维度暂不提供点击筛选。过滤值使用原始 value，不能使用展示名称。筛选条件在 Dashboard、Explore 和详情共享，页面显示可移除的条件标签；切换站点或连接时清空，不持久化。
+- 引荐来源、渠道、UTM 和浏览器的预览与完整榜单支持点击行切换 equals 筛选。不同维度可组合，同一维度替换，再次点击同一值取消。筛选使用行的原始值，并在 Dashboard、Explore 和详情共享。切换站点或连接时清空。
 - 浏览器和操作系统行展开时分别查询 `browser_version` 和 `operating_system_version`，保留当前日期、时区和筛选，并附加父行原始值的 equals 筛选。技术预览和完整榜单按 Rybbit 网页版的请求范围加载前 10 项，显示服务端提供的版本名称和会话数，以第一条版本数据缩放条形图。收起或离开分类时取消未完成的请求。
 
 来源：[StandardSection][section]、[Row][row]、[展开表格默认排序][dialog]、[Countries][countries]、[名称转换][labels]。
@@ -122,7 +122,7 @@ Web 分页规则：累加返回页的原始行数，达到最后一页 `totalCou
 2. Referrers 不自行添加 Direct；Countries 允许展示层代码到名称转换。
 3. 默认顺序为 count 降序、原始维度值升序；百分比和相对条按上述公式。
 4. 本提交标准 Titles tab 使用 `/metric?parameter=page_title`，并非 `/page-titles`。后者是另一接口；不能只因存在该 API 就替换 Web 实际端点。Titles 不属于首期交付。
-5. UTM 是 `utm_source`、`utm_medium`、`utm_campaign`、`utm_term`、`utm_content` 五个参数；Map 是单独内容组件。此次仅确认分类，未完成这些扩展维度契约。
+5. 引荐来源、渠道和 UTM 榜单用 `/metric` 查询当前选中的 `referrer`、`channel`、`utm_source`、`utm_medium`、`utm_campaign`、`utm_term` 或 `utm_content`。预览取前五行，详情打开当前维度并分页。查询保留当前日期、时区和筛选。点击行按该维度的原始值筛选。服务端有时将纯数字 UTM 值返回为数字，客户端转回字符串，并原样保留已经是字符串的值。[来源区源码](https://github.com/rybbit-io/rybbit/blob/333fd111385d265c6cc7784b97a0aa3aa3e39f45/client/src/app/%5Bsite%5D/main/components/sections/Referrers.tsx)
 
 源码推导的最小验收场景（不是已执行测试）：
 

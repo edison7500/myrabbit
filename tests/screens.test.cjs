@@ -913,6 +913,59 @@ test('Explore previews only five referrers and opens the full list', async () =>
   await act(async () => tree.unmount());
 });
 
+test('Explore switches source tabs, cancels stale data and opens the selected UTM breakdown', async t => {
+  const Session = React.createContext(null);
+  const routes = [];
+  const requests = [];
+  const stale = deferred();
+  const site = { id: 'site-1', name: 'Site', domain: 'site.test' };
+  const range = { preset: 'today' };
+  const load = createLoader({ ...baseMocks,
+    'expo-router': { ...baseMocks['expo-router'], useRouter: () => ({ push: route => routes.push(route) }) },
+    '@/stores/session': { useSession: () => React.use(Session) },
+  });
+  const { Explore } = load('src/features/explore/explore-screen.tsx');
+  const loadReferrers = async (query, signal) => {
+    requests.push({ query, signal });
+    if (query.dimension === 'referrer') return stale.promise;
+    const value = query.dimension === 'channel' ? 'Organic Search' : query.dimension === 'utm_source' ? 'newsletter' : '00125';
+    return { items: [{ value, count: 7, percentage: 100 }], totalCount: 1, nextPage: null };
+  };
+  function App() {
+    const [filters, selectFilters] = React.useState([]);
+    const analyticsContext = React.useMemo(() => ({ serverUrl: 'https://example.test', siteId: site.id, dateRange: range, timeZone: 'UTC', filters }), [filters]);
+    return React.createElement(Session, { value: { site, dateRange: range, analyticsContext, filters, selectFilters, timeZone: 'UTC' } },
+      React.createElement(Explore, { loadOverview: async () => ({ users: 10 }), loadTraffic: async () => [], loadReferrers }));
+  }
+  let tree;
+  await act(async () => { tree = create(React.createElement(App)); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const press = async label => { await act(async () => tree.root.findByProps({ accessibilityLabel: label }).props.onPress()); };
+  assert.deepEqual(requests.map(({ query }) => query.dimension), ['referrer']);
+  await press('Channels');
+  assert.equal(requests[0].signal.aborted, true);
+  assert.ok(tree.root.findByProps({ accessibilityLabel: 'Organic Search, 7 sessions' }));
+  await act(async () => stale.resolve({ items: [{ value: 'stale.example', count: 2, percentage: 100 }], totalCount: 1, nextPage: null }));
+  assert.doesNotMatch(text(tree.toJSON()), /stale\.example/);
+
+  await press('UTM');
+  assert.equal(requests.at(-1).query.dimension, 'utm_source');
+  const picker = () => tree.root.findAllByType('Picker').find(node => node.props.selectedValue?.startsWith('utm_'));
+  assert.deepEqual(React.Children.toArray(picker().props.children).map(item => item.props.value), [
+    'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
+  ]);
+  await act(async () => picker().props.onValueChange('utm_campaign'));
+  await press('See all UTM campaign');
+  assert.deepEqual(routes, [{ pathname: '/referrers', params: { dimension: 'utm_campaign' } }]);
+  await press('Channels');
+  await press('UTM');
+  assert.equal(picker().props.selectedValue, 'utm_campaign');
+  await press('00125, 7 sessions');
+  assert.equal(picker().props.selectedValue, 'utm_campaign');
+  assert.deepEqual(requests.at(-1).query.context.filters, [{ parameter: 'utm_campaign', type: 'equals', value: ['00125'] }]);
+  assert.ok(tree.root.findByProps({ accessibilityLabel: 'Remove filter UTM campaign: 00125' }));
+});
+
 test('Explore pins each section header and updates sticky indices when introductory loading content disappears', async t => {
   const load = createLoader({ ...baseMocks, '@/stores/session': dashboardSession({ id: '1', name: 'Site', domain: 'site.test' }) });
   const { Explore } = load('src/features/explore/explore-screen.tsx');
@@ -1070,6 +1123,36 @@ test('Referrers detail retries failures and cancels work when leaving the screen
   assert.equal(tree.root.findByType('FlatList').props.refreshing, true);
   await act(async () => tree.unmount());
   assert.equal(signals[1].aborted, true);
+});
+
+test('the full sources list starts in the requested dimension and cancels its paging when switching tabs', async t => {
+  const load = createLoader({ ...baseMocks,
+    'expo-router': { Link, Redirect: 'Redirect' },
+    '@/stores/session': dashboardSession({ id: 'site-1', name: 'Site', domain: 'site.test' }),
+  });
+  const Referrers = load('src/features/referrers/referrers-screen.tsx').default;
+  const requests = [];
+  const nextPage = deferred();
+  const loadBreakdown = async (query, signal) => {
+    requests.push({ query, signal });
+    if (query.page === 2) return nextPage.promise;
+    const value = query.dimension === 'utm_content' ? 'domain-shaped.example.com' : 'Direct';
+    return { items: [{ value, count: 6, percentage: 100 }], totalCount: 2, nextPage: 2 };
+  };
+  let tree;
+  await act(async () => { tree = create(React.createElement(Referrers, { initialDimension: 'utm_content', loadBreakdown })); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  assert.equal(requests[0].query.dimension, 'utm_content');
+  assert.equal(tree.root.findByProps({ accessibilityLabel: 'UTM' }).props.accessibilityState.selected, true);
+  assert.equal(tree.root.findByProps({ accessibilityLabel: 'domain-shaped.example.com, 6 sessions' }).findAllByType('Image').length, 0);
+  await act(async () => { tree.root.findByType('FlatList').props.onEndReached(); });
+  assert.equal(requests[1].query.page, 2);
+  await act(async () => { tree.root.findByProps({ accessibilityLabel: 'Channels' }).props.onPress(); });
+  assert.equal(requests[1].signal.aborted, true);
+  assert.equal(requests[2].query.dimension, 'channel');
+  await act(async () => nextPage.resolve({ items: [{ value: 'stale UTM', count: 1, percentage: 10 }], totalCount: 2, nextPage: null }));
+  assert.doesNotMatch(text(tree.toJSON()), /domain-shaped|stale UTM/);
+  assert.ok(tree.root.findByProps({ accessibilityLabel: 'Direct, 6 sessions' }));
 });
 
 test('tab screens do not double-apply navigator safe areas or automatic scroll insets', async () => {

@@ -8,7 +8,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { getOverview, getTraffic, type Overview, type TrafficPoint } from '@/api/rybbit/client';
-import { getBreakdown, type BreakdownPage } from '@/api/rybbit/breakdown';
+import { getBreakdown } from '@/api/rybbit/breakdown';
 import { SectionHeading, Surface } from '@/components/analytics-ui';
 import { Screen, type ScreenSection } from '@/components/screen';
 import { LoadingState, ErrorState, EmptyState } from '@/components/content-state';
@@ -21,22 +21,33 @@ import { analyticsQueryIdentity, type AnalyticsQueryContext } from '@/api/rybbit
 import { formatOverviewValue } from '@/features/overview/overview-format';
 import { TrendChart, trafficSeries } from '@/features/overview/traffic-chart';
 import { ReferrersHeading, ReferrersPreview } from '@/features/referrers/referrers-preview';
+import { useAcquisitionSelection } from '@/features/referrers/acquisition-selection';
 import { ExploreCharts, type ExploreChartsHandle } from './explore-charts';
 import { ExploreNavigation } from './explore-navigation';
+import { useChartResource } from './use-chart-resource';
 
 type OverviewLoader = (context: AnalyticsQueryContext, signal: AbortSignal) => Promise<Overview>;
 type TrafficLoader = (context: AnalyticsQueryContext, signal: AbortSignal) => Promise<TrafficPoint[]>;
 type ReferrersLoader = typeof getBreakdown;
-
-export default function ExploreScreen() {
-  const { analyticsContext } = useSession();
-  return <Explore key={analyticsContext ? analyticsQueryIdentity(analyticsContext, 'explore') : 'unavailable'} />;
-}
-
-export function Explore({ loadOverview = getOverview, loadTraffic = getTraffic, loadReferrers = getBreakdown }: {
+type ExploreProps = {
   loadOverview?: OverviewLoader;
   loadTraffic?: TrafficLoader;
   loadReferrers?: ReferrersLoader;
+};
+
+export default function ExploreScreen() {
+  return <Explore />;
+}
+
+export function Explore(props: ExploreProps) {
+  const { analyticsContext } = useSession();
+  const acquisition = useAcquisitionSelection();
+  const key = analyticsContext ? analyticsQueryIdentity(analyticsContext, 'explore') : 'unavailable';
+  return <ExploreContent key={key} {...props} acquisition={acquisition} />;
+}
+
+function ExploreContent({ loadOverview = getOverview, loadTraffic = getTraffic, loadReferrers = getBreakdown, acquisition }: ExploreProps & {
+  acquisition: ReturnType<typeof useAcquisitionSelection>;
 }) {
   const { language, text } = useLanguage();
   const { colors, scheme } = useTheme();
@@ -50,13 +61,14 @@ export function Explore({ loadOverview = getOverview, loadTraffic = getTraffic, 
   const [traffic, setTraffic] = useState<TrafficPoint[] | null>(null);
   const [trafficError, setTrafficError] = useState('');
   const [trafficLoading, setTrafficLoading] = useState(true);
-  const [referrers, setReferrers] = useState<BreakdownPage | null>(null);
-  const [referrersLoading, setReferrersLoading] = useState(true);
-  const [referrersError, setReferrersError] = useState('');
   const refreshRequest = useRef<AbortController | null>(null);
   const trafficRetryRequest = useRef<AbortController | null>(null);
-  const referrersRetryRequest = useRef<AbortController | null>(null);
   const charts = useRef<ExploreChartsHandle>(null);
+  const { dimension } = acquisition;
+  const loadAcquisition = useCallback(async (signal: AbortSignal) => analyticsContext
+    ? loadReferrers({ context: analyticsContext, dimension, limit: 5 }, signal)
+    : null, [analyticsContext, dimension, loadReferrers]);
+  const sources = useChartResource(loadAcquisition);
   useEffect(() => {
     if (!analyticsContext) return;
     const controller = new AbortController();
@@ -75,28 +87,17 @@ export function Explore({ loadOverview = getOverview, loadTraffic = getTraffic, 
     return () => { controller.abort(); trafficRetryRequest.current?.abort(); };
   }, [analyticsContext, loadTraffic]);
 
-  useEffect(() => {
-    if (!analyticsContext) return;
-    const controller = new AbortController();
-    loadReferrers({ context: analyticsContext, dimension: 'referrer', limit: 5 }, controller.signal)
-      .then(page => { if (!controller.signal.aborted) setReferrers(page); })
-      .catch(issue => { if (!controller.signal.aborted) setReferrersError(issue instanceof Error ? issue.message : 'Could not load referrers.'); })
-      .finally(() => { if (!controller.signal.aborted) setReferrersLoading(false); });
-    return () => { controller.abort(); referrersRetryRequest.current?.abort(); };
-  }, [analyticsContext, loadReferrers]);
-
   async function refresh() {
-    if (loading || trafficLoading || referrersLoading || refreshRequest.current || !analyticsContext) return;
+    if (loading || trafficLoading || refreshRequest.current || !analyticsContext) return;
     const controller = new AbortController();
     refreshRequest.current = controller;
     setRefreshing(true);
     setError('');
     setTrafficError('');
-    setReferrersError('');
-    const [overviewResult, trafficResult, referrersResult] = await Promise.allSettled([
+    const [overviewResult, trafficResult] = await Promise.allSettled([
       loadOverview(analyticsContext, controller.signal),
       loadTraffic(analyticsContext, controller.signal),
-      loadReferrers({ context: analyticsContext, dimension: 'referrer', limit: 5 }, controller.signal),
+      sources.reload(),
       charts.current?.refresh(),
     ]);
     if (!controller.signal.aborted) {
@@ -106,8 +107,6 @@ export function Explore({ loadOverview = getOverview, loadTraffic = getTraffic, 
       else setError(overviewResult.reason instanceof Error ? overviewResult.reason.message : 'Could not refresh analytics.');
       if (trafficResult.status === 'fulfilled') setTraffic(trafficResult.value);
       else setTrafficError(trafficResult.reason instanceof Error ? trafficResult.reason.message : 'Could not refresh traffic.');
-      if (referrersResult.status === 'fulfilled') setReferrers(referrersResult.value);
-      else setReferrersError(referrersResult.reason instanceof Error ? referrersResult.reason.message : 'Could not refresh referrers.');
       refreshRequest.current = null;
       setRefreshing(false);
     }
@@ -132,44 +131,25 @@ export function Explore({ loadOverview = getOverview, loadTraffic = getTraffic, 
     }
   }
 
-  async function retryReferrers() {
-    if (refreshRequest.current || referrersLoading || referrersRetryRequest.current || !analyticsContext) return;
-    const controller = new AbortController();
-    referrersRetryRequest.current = controller;
-    setReferrersLoading(true);
-    setReferrersError('');
-    try {
-      const page = await loadReferrers({ context: analyticsContext, dimension: 'referrer', limit: 5 }, controller.signal);
-      if (!controller.signal.aborted) setReferrers(page);
-    } catch (issue) {
-      if (!controller.signal.aborted) setReferrersError(issue instanceof Error ? issue.message : 'Could not load referrers.');
-    } finally {
-      if (!controller.signal.aborted) {
-        referrersRetryRequest.current = null;
-        setReferrersLoading(false);
-      }
-    }
-  }
-
   const changeRange = useCallback((nextRange: AnalyticsDateRange) => {
     refreshRequest.current?.abort();
     refreshRequest.current = null;
     trafficRetryRequest.current?.abort();
     trafficRetryRequest.current = null;
-    referrersRetryRequest.current?.abort();
-    referrersRetryRequest.current = null;
     setOverview(null);
     setTraffic(null);
-    setReferrers(null);
     setError('');
     setTrafficError('');
-    setReferrersError('');
     setLoading(true);
     setTrafficLoading(true);
-    setReferrersLoading(true);
     setRefreshing(false);
     selectDateRange(nextRange);
   }, [selectDateRange]);
+
+  function openSources() {
+    if (dimension === 'referrer') router.push('/referrers');
+    else router.push({ pathname: '/referrers', params: { dimension } });
+  }
 
   const rangeName = localizedDateRangeLabel(range, language);
   const trafficHeader = <SectionHeading title={text('Traffic', '流量')} icon={ChartSpline} accessibilityLabel={text('Open Traffic details', '打开流量详情')} onPress={() => router.push('/traffic')} />;
@@ -192,9 +172,9 @@ export function Explore({ loadOverview = getOverview, loadTraffic = getTraffic, 
   const renderScreen = (chartSections: ScreenSection[]) => <Screen tabScreen navigationHeader title={text('Explore', '探索')} description={null}
     refreshing={refreshing} onRefresh={refresh} sections={[
     { key: 'traffic', header: trafficHeader, content: trafficContent },
-    { key: 'referrers', header: <ReferrersHeading onOpen={() => router.push('/referrers')} />,
-      content: <ReferrersPreview page={referrers} loading={referrersLoading} error={referrersError}
-        onRetry={retryReferrers} onOpen={() => router.push('/referrers')} showHeader={false} onSelect={value => selectFilters(toggleAnalyticsFilter(analyticsContext?.filters ?? [], 'referrer', value))} /> },
+    { key: 'referrers', header: <ReferrersHeading dimension={dimension} onOpen={openSources} />,
+      content: <ReferrersPreview {...acquisition} page={sources.data} serverUrl={analyticsContext?.serverUrl} loading={sources.loading} error={sources.error}
+        onRetry={sources.reload} onOpen={openSources} showHeader={false} onSelect={value => selectFilters(toggleAnalyticsFilter(analyticsContext?.filters ?? [], dimension, value))} /> },
     ...chartSections,
   ]}>
     {process.env.EXPO_OS === 'ios' ? <ExploreNavigation disabled={loading || refreshing} onRangeChange={changeRange} /> : null}

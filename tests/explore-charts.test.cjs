@@ -76,6 +76,7 @@ const Picker = Object.assign(({ children, ...props }) => React.createElement('Pi
 const routes = [];
 const mocks = {
   'react-native': native,
+  'expo-image': { Image: 'Image' },
   'react-native-svg': { SvgXml: 'SvgXml' },
   'expo-router': { useRouter: () => ({ push: route => routes.push(route) }), Redirect: 'Redirect' },
   'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
