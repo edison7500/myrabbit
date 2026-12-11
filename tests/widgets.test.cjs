@@ -34,7 +34,7 @@ function synchronization(api = {}, bridgeOverride) {
   } : bridgeOverride;
   const sync = createLoader({
     './native-widget': { widgetBridge: bridge },
-    '@/api/rybbit/favicon': { getFavicon: api.favicon, getWebsiteFavicon: api.websiteFavicon },
+    '@/api/favicon': { getDuckDuckGoFavicon: api.favicon },
     '@/api/rybbit/client': {
       getOverview: (...args) => { requests.push(['current', ...args]); return api.current ? api.current(...args) : Promise.resolve(values); },
       getPreviousOverview: (...args) => { requests.push(['previous', ...args]); return api.previous ? api.previous(...args) : Promise.resolve(prior); },
@@ -349,45 +349,53 @@ test('favicon sync publishes metrics immediately and ignores an image from the p
   const snapshots = []; const favicons = []; const requests = [];
   const sync = synchronization({ favicon: (...args) => {
     requests.push(args);
-    return requests.length === 1 ? pending.promise : Promise.resolve('data:image/x-icon;base64,Ag==');
+    return requests.length === 1 ? pending.promise : Promise.resolve('Ag==');
   } }, {
     setContext() {},
     writeSnapshot: (key, json) => snapshots.push([key, JSON.parse(json)]),
     writeFavicon: async (...args) => { favicons.push(args); return true; },
   });
-  const first = sync.activate();
+  const first = sync.activate(context(), { ...site, domain: 'example.com' });
   await sync.syncDashboardWidget(first);
-  assert.equal(snapshots[0][1].siteDomain, 'example.test');
-  assert.equal(requests[0][1], 'example.test');
+  assert.equal(snapshots[0][1].siteDomain, 'example.com');
+  assert.equal(requests[0][0], 'example.com');
   assert.deepEqual(favicons, []);
 
-  const secondSite = { ...site, id: '2', domain: 'next.test' };
+  const secondSite = { ...site, id: '2', domain: ' https://Next.Example.org./dashboard ' };
   const second = sync.activate(context({ siteId: '2' }), secondSite);
-  assert.equal(requests[0][2].aborted, true);
+  assert.equal(requests[0][1].aborted, true);
   await sync.syncDashboardWidget(second);
-  pending.resolve('data:image/x-icon;base64,AQ==');
+  pending.resolve('AQ==');
   await sync.syncDashboardWidget(second);
-  assert.deepEqual(favicons, [[snapshots[1][0], 'next.test', 'Ag==']]);
+  assert.equal(requests[1][0], 'https://Next.Example.org./dashboard');
+  assert.deepEqual(favicons, [[snapshots[1][0], snapshots[1][1].siteDomain, 'Ag==']]);
   assert.equal(requests.length, 2);
 });
 
-test('widget uses the website favicon when the analytics server has no usable icon', async () => {
+test('widget keeps publishing metrics and retries DuckDuckGo after a favicon failure', async () => {
   const written = deferred();
-  const calls = [];
+  const calls = []; const snapshots = []; const icons = [];
   const sync = synchronization({
-    favicon: async () => { throw new Error('Older server'); },
-    websiteFavicon: async domain => {
+    favicon: async domain => {
       calls.push(domain);
-      return 'data:image/x-icon;base64,AQ==';
+      if (calls.length === 1) throw new Error('Favicon unavailable');
+      return 'AQ==';
     },
   }, {
     setContext() {},
-    writeSnapshot() {},
-    writeFavicon: async (_key, domain, base64) => { written.resolve([domain, base64]); return true; },
+    writeSnapshot: (_key, json) => snapshots.push(JSON.parse(json)),
+    writeFavicon: async (_key, domain, base64) => { icons.push([domain, base64]); written.resolve(); return true; },
   });
-  await sync.syncDashboardWidget(sync.activate());
-  assert.deepEqual(await written.promise, ['example.test', 'AQ==']);
-  assert.deepEqual(calls, ['example.test']);
+  const result = sync.activate(context(), { ...site, domain: 'example.com' });
+  await sync.syncDashboardWidget(result);
+  assert.equal(snapshots[0].siteDomain, 'example.com');
+  assert.deepEqual(calls, ['example.com']);
+  assert.deepEqual(icons, []);
+
+  await sync.syncDashboardWidget(result);
+  await written.promise;
+  assert.deepEqual(calls, ['example.com', 'example.com']);
+  assert.deepEqual(icons, [['example.com', 'AQ==']]);
 });
 
 test('widget refresh credential uses the dedicated device-only Keychain group and ignores stale context', async () => {

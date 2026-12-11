@@ -3,11 +3,11 @@ import {
   Globe, Grid2X2, Laptop, Mail, MessagesSquare, Monitor, MonitorSmartphone, Orbit, Play,
   Rss, ScanLine, Search, Shield, Smartphone, Tablet, Terminal, Tv, Watch, type LucideIcon,
 } from 'lucide-react-native';
-import { Image } from 'expo-image';
-import { createElement, useEffect, useId, useState, type ReactElement } from 'react';
+import { createElement, useId, type ReactElement } from 'react';
 import { View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
+import { faviconHostname } from '@/api/favicon';
 import { SiteIcon } from '@/components/site-icon';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
@@ -86,28 +86,11 @@ const referrerDomains: readonly [Icon: LucideIcon, domains: readonly string[], l
     'mastodon.social', 'bsky.app', 'weibo.com', 'zhihu.com', 'xiaohongshu.com', 't.me', 'telegram.org']],
 ];
 
-function referrerHostname(value: string) {
-  const source = value.trim();
-  if (!source || /[\\\u0000-\u001f\u007f]/u.test(source)) return null;
-  try {
-    const url = new URL(source.startsWith('//') ? `https:${source}`
-      : /^[a-z][a-z\d+.-]*:\/\//iu.test(source) ? source : `https://${source}`);
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return null;
-    const host = url.hostname.replace(/\.$/u, '');
-    // Referrers are traffic data. Request only DNS names that can identify public websites.
-    if (host.length > 253 || !/^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+(?:[a-z]{2,63}|xn--[a-z\d-]{1,59})$/u.test(host)
-      || /\.(?:localhost|local|internal|lan|onion|example|invalid|test|arpa)$/u.test(host)) return null;
-    return host;
-  } catch {
-    return null;
-  }
-}
-
 function referrerIcon(value: string): AnalyticsIconMatch {
   const source = value.trim().toLowerCase();
   if (!source || /^(?:\(?direct\)?|\(?none\)?|-)$/u.test(source)) return [ArrowUpRight];
   if (source.startsWith('mailto:')) return [Mail];
-  const host = referrerHostname(value);
+  const host = faviconHostname(value);
   if (host) {
     for (const [Icon, domains, logo] of referrerDomains) {
       if (domains.some(domain => host === domain || host.endsWith(`.${domain}`))) return [Icon, logo];
@@ -151,37 +134,13 @@ function BrandLogo({ logo, color, fallback }: { logo: string; color: string; fal
   return <SvgXml xml={xml} override={{ width: iconSize, height: iconSize, color, accessible: false }} fallback={fallback} />;
 }
 
-function ReferrerFavicon({ domain, serverUrl, fallback }: { domain: string; serverUrl?: string | null; fallback: ReactElement }) {
-  const [status, setStatus] = useState<'loading' | 'loaded' | 'failed'>('loading');
-
-  useEffect(() => {
-    if (status !== 'loading') return;
-    const timeout = setTimeout(() => setStatus(current => current === 'loading' ? 'failed' : current), 10_000);
-    return () => clearTimeout(timeout);
-  }, [status]);
-
-  if (status === 'failed') return serverUrl
-    ? <SiteIcon serverUrl={serverUrl} domain={domain} size={iconSize} fallback={fallback} allowWebsiteFallback={false} />
-    : fallback;
-
-  return <>
-    {status === 'loading' ? fallback : null}
-    {/* A plain image source also works on web when the icon service doesn't allow CORS fetches. */}
-    <Image source={{ uri: `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico` }}
-      style={{ position: 'absolute', width: iconSize, height: iconSize, borderRadius: 6, opacity: status === 'loaded' ? 1 : 0 }}
-      contentFit="contain" cachePolicy="memory-disk" accessible={false}
-      onLoad={() => setStatus(current => current === 'loading' ? 'loaded' : current)} onError={() => setStatus('failed')} />
-  </>;
-}
-
-export function AnalyticsItemIcon({ kind, value, serverUrl }: { kind: AnalyticsIconKind; value: string; serverUrl?: string | null }) {
+export function AnalyticsItemIcon({ kind, value }: { kind: AnalyticsIconKind; value: string }) {
   const { colors, scheme } = useTheme();
   const [Icon, logo] = getAnalyticsItemIcon(kind, value);
   const fallback = createElement(Icon, { size: iconSize, strokeWidth: 1.8, color: colors.accent, accessible: false });
   const artwork = logo ? <BrandLogo logo={logo} color={colors.text} fallback={fallback} /> : fallback;
-  const domain = kind === 'referrer' ? referrerHostname(value) : null;
   return <View accessible={false} aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={themedStyles[scheme].badge}>
-    {domain ? <ReferrerFavicon key={domain} domain={domain} serverUrl={serverUrl} fallback={artwork} /> : artwork}
+    {kind === 'referrer' ? <SiteIcon domain={value} size={iconSize} fallback={artwork} /> : artwork}
   </View>;
 }
 

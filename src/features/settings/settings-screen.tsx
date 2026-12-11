@@ -22,7 +22,7 @@ export default function SettingsScreen() {
   return (
     <Screen tabScreen navigationHeader title={text('Settings', '设置')} description={null}>
       <Surface style={styles.card}>
-        <View style={styles.icon}><SiteIcon serverUrl={serverUrl} domain={site?.domain} size={32} fallbackSize={26} /></View>
+        <View style={styles.icon}><SiteIcon domain={site?.domain} size={32} fallbackSize={26} /></View>
         <View style={styles.details}>
           <Text style={styles.title}>{site?.name ?? text('Rybbit connection', 'Rybbit 连接')}</Text>
           <Text selectable style={styles.body}>{serverUrl}</Text>

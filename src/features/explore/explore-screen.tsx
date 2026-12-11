@@ -173,7 +173,7 @@ function ExploreContent({ loadOverview = getOverview, loadTraffic = getTraffic, 
     refreshing={refreshing} onRefresh={refresh} sections={[
     { key: 'traffic', header: trafficHeader, content: trafficContent },
     { key: 'referrers', header: <ReferrersHeading dimension={dimension} onOpen={openSources} />,
-      content: <ReferrersPreview {...acquisition} page={sources.data} serverUrl={analyticsContext?.serverUrl} loading={sources.loading} error={sources.error}
+      content: <ReferrersPreview {...acquisition} page={sources.data} loading={sources.loading} error={sources.error}
         onRetry={sources.reload} onOpen={openSources} showHeader={false} onSelect={value => selectFilters(toggleAnalyticsFilter(analyticsContext?.filters ?? [], dimension, value))} /> },
     ...chartSections,
   ]}>

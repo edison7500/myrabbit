@@ -16,7 +16,6 @@ import { layout, radii, spacing } from '@/constants/theme';
 type Props = {
   items: readonly BreakdownItem[];
   dimension?: AcquisitionDimension;
-  serverUrl?: string | null;
   getLabel: (item: BreakdownItem) => string;
   header: ReactElement;
   empty: ReactElement | null;
@@ -59,8 +58,8 @@ const channels = new Map<string, readonly [string, string, LucideIcon]>([
   ['unknown', ['Unknown', '未知', CircleHelp]],
 ]);
 
-export function RankedRow({ item, label, dimension = 'referrer', ratio, serverUrl, onSelect }: {
-  item: BreakdownItem; label: string; dimension?: AcquisitionDimension; ratio: number; serverUrl?: string | null; onSelect?: (value: string) => void;
+export function RankedRow({ item, label, dimension = 'referrer', ratio, onSelect }: {
+  item: BreakdownItem; label: string; dimension?: AcquisitionDimension; ratio: number; onSelect?: (value: string) => void;
 }) {
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
@@ -76,7 +75,7 @@ export function RankedRow({ item, label, dimension = 'referrer', ratio, serverUr
   return <Container accessible accessibilityRole={onSelect ? 'button' : undefined} accessibilityHint={onSelect ? text('Filter analytics by this source', '按此来源筛选分析数据') : undefined}
     onPress={onSelect ? () => onSelect(item.value) : undefined} accessibilityLabel={text(`${displayLabel}, ${countLabel}`, `${displayLabel}，${countLabel}`)} style={styles.row}>
     <View style={styles.rowContent}>
-      {dimension === 'referrer' ? <AnalyticsItemIcon kind="referrer" value={item.value} serverUrl={serverUrl} />
+      {dimension === 'referrer' ? <AnalyticsItemIcon kind="referrer" value={item.value} />
         : dimension === 'channel' ? <View accessible={false} aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={styles.channelIcon}>
           <ChannelIcon size={17} strokeWidth={1.8} color={colors.accent} accessible={false} />
         </View> : null}
@@ -89,14 +88,14 @@ export function RankedRow({ item, label, dimension = 'referrer', ratio, serverUr
   </Container>;
 }
 
-export function RankedList({ items, dimension = 'referrer', serverUrl, getLabel, header, empty, footer, refreshing, onRefresh, onEndReached, onSelect }: Props) {
+export function RankedList({ items, dimension = 'referrer', getLabel, header, empty, footer, refreshing, onRefresh, onEndReached, onSelect }: Props) {
   const { scheme } = useTheme();
   const styles = themedStyles[scheme];
   const ratio = items[0]?.percentage ? 100 / items[0].percentage : 1;
   return <FlatList
     data={items}
     keyExtractor={item => item.value}
-    renderItem={({ item }) => <RankedRow item={item} label={getLabel(item)} dimension={dimension} ratio={ratio} serverUrl={serverUrl} onSelect={onSelect} />}
+    renderItem={({ item }) => <RankedRow item={item} label={getLabel(item)} dimension={dimension} ratio={ratio} onSelect={onSelect} />}
     ItemSeparatorComponent={() => <View style={styles.separator} />}
     ListHeaderComponent={header}
     ListEmptyComponent={empty}

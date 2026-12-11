@@ -1,7 +1,7 @@
 import { getOverview, getPreviousOverview, type Overview, type Site } from '@/api/rybbit/client';
 import type { AnalyticsQueryContext } from '@/api/rybbit/analytics-context';
 import { buildAnalyticsQuery, type AnalyticsDateRange } from '@/api/rybbit/date-range';
-import { getFavicon, getWebsiteFavicon } from '@/api/rybbit/favicon';
+import { getDuckDuckGoFavicon } from '@/api/favicon';
 import { saveWidgetRefreshCredential, widgetBridge } from './native-widget';
 import { createWidgetSnapshot, sameDateRange, widgetContextKey, widgetDateRange, widgetReportDate } from './widget-snapshot';
 import type { WidgetDateRange } from './widget-types';
@@ -61,22 +61,16 @@ async function registerWidgetRefresh(contextKey: string, context: AnalyticsQuery
   }
 }
 
-async function syncFavicon(contextKey: string, serverUrl: string, domain: string, version: number) {
+async function syncFavicon(contextKey: string, domain: string, version: number) {
   if (!widgetBridge?.writeFavicon || !domain || savedFavicon === domain || faviconRequest) return;
   const controller = new AbortController();
   faviconRequest = controller;
   try {
     const { signal } = controller;
-    const isCurrent = () => !signal.aborted && revision === version;
-    const writeFavicon = widgetBridge.writeFavicon;
-    const save = (uri: string) => writeFavicon.call(widgetBridge, contextKey, domain, uri.slice(uri.indexOf(',') + 1));
-    const serverIcon = await getFavicon(serverUrl, domain, signal).catch(() => null);
+    const isCurrent = () => !signal.aborted && revision === version && activeContext === contextKey;
+    const base64 = await getDuckDuckGoFavicon(domain, signal);
     if (!isCurrent()) return;
-    let stored = serverIcon !== null && await save(serverIcon);
-    if (!stored && isCurrent()) {
-      const websiteIcon = await getWebsiteFavicon(domain, signal);
-      if (isCurrent()) stored = await save(websiteIcon);
-    }
+    const stored = await widgetBridge.writeFavicon(contextKey, domain, base64);
     if (stored && isCurrent()) savedFavicon = domain;
   } catch {
     // The site's metrics and any previous icon remain available.
@@ -139,7 +133,7 @@ async function syncWidget(context: AnalyticsQueryContext, site: Site, signal: Ab
       widgetBridge.setContext(key);
       widgetBridge.writeSnapshot(key, JSON.stringify(snapshot));
       void registerWidgetRefresh(key, context, version);
-      void syncFavicon(key, context.serverUrl, site.domain.trim(), version);
+      void syncFavicon(key, site.domain.trim(), version);
     }
   } catch {
     // Preserve the cached snapshot on API, cancellation, or shared-container failure.

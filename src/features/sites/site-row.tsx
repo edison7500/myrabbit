@@ -27,7 +27,7 @@ export function SiteRow({ site, serverUrl, showServer, current, disabled, select
       : text(`Open dashboard for ${site.name}`, `打开 ${site.name} 的概览`)}
     accessibilityState={{ selected: current, disabled, busy: selecting }}
     disabled={disabled} onPress={onSelect} style={({ pressed }) => [styles.card, current && styles.currentCard, (pressed || disabled) && { opacity: 0.65 }]}>
-    <View style={styles.siteIcon}><SiteIcon serverUrl={serverUrl} domain={site.domain} size={22} /></View>
+    <View style={styles.siteIcon}><SiteIcon domain={site.domain} size={22} /></View>
     <View style={styles.details}>
       <Text style={styles.name}>{site.name}</Text>
       <Text style={styles.body}>{site.domain}</Text>

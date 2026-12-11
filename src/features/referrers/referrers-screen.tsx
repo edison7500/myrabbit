@@ -189,7 +189,7 @@ function ReferrerBreakdown({ site, context: analyticsContext, dateRange, timeZon
   </View> : null;
 
   return <SafeAreaView style={styles.safe} edges={{ top: 'off', bottom: 'additive', left: 'additive', right: 'additive' }}>
-    <RankedList items={items} dimension={dimension} serverUrl={analyticsContext.serverUrl} getLabel={item => item.value} header={header} empty={empty} footer={footer}
+    <RankedList items={items} dimension={dimension} getLabel={item => item.value} header={header} empty={empty} footer={footer}
       refreshing={refreshing} onRefresh={refresh} onEndReached={loadMore}
       onSelect={value => selectFilters(toggleAnalyticsFilter(analyticsContext.filters, dimension, value))} />
   </SafeAreaView>;

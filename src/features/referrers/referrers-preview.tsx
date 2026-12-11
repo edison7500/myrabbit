@@ -17,9 +17,8 @@ export function ReferrersHeading({ dimension = 'referrer', onOpen }: { dimension
   return <SectionHeading title={text('Referrers', '引荐来源')} icon={Link2} accessibilityLabel={text(`See all ${scope}`, `查看全部${scopeZh}`)} onPress={onOpen} />;
 }
 
-export function ReferrersPreview({ page, serverUrl, dimension = 'referrer', utmDimension, loading, error, onRetry, onOpen, showHeader = true, onSelect, onDimensionChange }: {
+export function ReferrersPreview({ page, dimension = 'referrer', utmDimension, loading, error, onRetry, onOpen, showHeader = true, onSelect, onDimensionChange }: {
   page: BreakdownPage | null;
-  serverUrl?: string | null;
   dimension?: AcquisitionDimension;
   utmDimension?: UtmDimension;
   loading: boolean;
@@ -49,7 +48,7 @@ export function ReferrersPreview({ page, serverUrl, dimension = 'referrer', utmD
       ? text('No attributed referrers for this range.', '此日期范围内暂无可归因的引荐来源。')
       : text(`No ${scope} data for this range.`, `此日期范围内暂无${scopeZh}数据。`)}</Text> : null}
     {items.length ? <View style={styles.rows}>
-      {items.map(item => <RankedRow key={item.value} item={item} label={item.value} dimension={dimension} ratio={ratio} serverUrl={serverUrl} onSelect={onSelect} />)}
+      {items.map(item => <RankedRow key={item.value} item={item} label={item.value} dimension={dimension} ratio={ratio} onSelect={onSelect} />)}
     </View> : null}
   </View>;
 }

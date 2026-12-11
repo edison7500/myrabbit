@@ -35,10 +35,6 @@ const baseMocks = { 'react-native': native, 'react-native-safe-area-context': { 
   '@/storage/ai-report': { loadAiReportConfig: async () => null },
   './report-markdown': { ReportMarkdown: ({ text }) => React.createElement('Text', null, text) },
   'expo-router/react-navigation': { useHeaderHeight: () => 0 },
-  '@/api/rybbit/favicon': {
-    getFavicon: async () => { throw new Error('No site favicon in this fixture'); },
-    getWebsiteFavicon: async () => { throw new Error('No site favicon in this fixture'); },
-  },
   '@/api/rybbit/client': {
     getOverview: () => Promise.reject(new Error('Inject an overview loader in component tests.')),
     getPreviousOverview: async () => null,

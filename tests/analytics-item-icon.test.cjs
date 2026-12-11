@@ -110,23 +110,10 @@ test('referrer preview and full list render the same decorative icons and preser
   await act(async () => { preview.unmount(); list.unmount(); });
 });
 
-test('referrer preview and full list load host-only DuckDuckGo icons before falling back to Rybbit', async t => {
-  const requests = [];
-  const websiteRequests = [];
-  const uri = 'data:image/png;base64,AQID';
-  const loadWithFavicons = createLoader({
-    ...mocks,
-    '@/api/rybbit/favicon': {
-      getFavicon: async (serverUrl, domain, signal) => {
-        requests.push({ serverUrl, domain, signal });
-        if (domain === 'unavailable.example.org') throw new Error('Favicon unavailable');
-        return uri;
-      },
-      getWebsiteFavicon: async domain => { websiteRequests.push(domain); return uri; },
-    },
-  });
-  const { ReferrersPreview } = loadWithFavicons('src/features/referrers/referrers-preview.tsx');
-  const { RankedList } = loadWithFavicons('src/features/referrers/ranked-list.tsx');
+test('referrer preview and full list load host-only DuckDuckGo icons and keep existing labels and local fallbacks', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected favicon fetch.'); });
+  const { ReferrersPreview } = load('src/features/referrers/referrers-preview.tsx');
+  const { RankedList } = load('src/features/referrers/ranked-list.tsx');
   const doubao = 'HTTPS://DOUBAO.COM:8443/chat?source=analytics#reply';
   const google = 'www.google.com';
   const unavailable = 'unavailable.example.org';
@@ -138,21 +125,18 @@ test('referrer preview and full list load host-only DuckDuckGo icons before fall
   ];
   const selections = [];
   const onSelect = value => selections.push(value);
-  const previewServer = 'https://analytics.example.com/rybbit';
-  const listServer = 'https://analytics.example.net';
   let preview; let list;
   await act(async () => {
     preview = create(React.createElement(ReferrersPreview, {
-      page: { items }, serverUrl: previewServer, loading: false, error: '', onRetry() {}, onOpen() {}, onSelect,
+      page: { items }, loading: false, error: '', onRetry() {}, onOpen() {}, onSelect,
     }));
     list = create(React.createElement(RankedList, {
-      items, serverUrl: listServer, getLabel: item => item.value, header: null, empty: null, footer: null,
+      items, getLabel: item => item.value, header: null, empty: null, footer: null,
       refreshing: false, onRefresh() {}, onEndReached() {}, onSelect,
     }));
   });
   t.after(async () => { await act(async () => { preview.unmount(); list.unmount(); }); });
-  assert.deepEqual(requests, []);
-  for (const [tree, serverUrl] of [[preview, previewServer], [list, listServer]]) {
+  for (const tree of [preview, list]) {
     const doubaoRow = tree.root.findByProps({ accessibilityLabel: `${doubao}, 12 sessions` });
     const brandedRow = tree.root.findByProps({ accessibilityLabel: `${google}, 4 sessions` });
     const noImageRow = tree.root.findByProps({ accessibilityLabel: `${unavailable}, 3 sessions` });
@@ -170,74 +154,49 @@ test('referrer preview and full list load host-only DuckDuckGo icons before fall
     assert.equal(brandedRow.findByType('Image').props.source.uri, 'https://icons.duckduckgo.com/ip3/www.google.com.ico');
     await act(async () => brandedRow.findByType('Image').props.onError());
     assert.equal(brandedRow.findByType('SvgXml').props.xml, devicon.google);
-    assert.equal(brandedRow.findByType('Image').props.source.uri, uri);
-    await act(async () => brandedRow.findByType('Image').props.onLoad());
-    assert.equal(brandedRow.findAllByType('SvgXml').length, 0);
+    assert.equal(brandedRow.findAllByType('Image').length, 0);
 
+    assert.equal(noImageRow.findByType('Image').props.source.uri, 'https://icons.duckduckgo.com/ip3/unavailable.example.org.ico');
     await act(async () => noImageRow.findByType('Image').props.onError());
     assert.equal(noImageRow.findAllByType('Image').length, 0);
     assert.equal(noImageRow.findByType('Globe').props.accessible, false);
     assert.equal(directRow.findAllByType('Image').length, 0);
     assert.equal(directRow.findByType('ArrowUpRight').props.accessible, false);
-    const domains = requests.filter(request => request.serverUrl === serverUrl).map(request => request.domain);
-    assert.deepEqual(domains, ['www.google.com', 'unavailable.example.org']);
   }
   assert.deepEqual(selections, [doubao, doubao]);
-  assert.deepEqual(websiteRequests, []);
+  assert.equal(fetch.mock.callCount(), 0);
 });
 
-test('referrer favicon loads skip non-website sources and cancel stale results across connections and hosts', async t => {
-  const requests = [];
-  const { AnalyticsItemIcon: ItemIcon } = createLoader({
-    ...mocks,
-    '@/api/rybbit/favicon': {
-      getFavicon: (serverUrl, domain, signal) => new Promise(resolve => requests.push({ serverUrl, domain, signal, resolve })),
-    },
-  })('src/components/analytics-item-icon.tsx');
-  const firstServer = 'https://analytics.example.com';
-  const nextServer = 'https://other-instance.example.net';
-  const render = (serverUrl, value) => React.createElement(ItemIcon, { kind: 'referrer', serverUrl, value });
+test('referrer icons skip non-website sources, ignore stale loads after host changes, and stop waiting after 10 seconds', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected favicon fetch.'); });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const render = (value, key) => React.createElement(AnalyticsItemIcon, { kind: 'referrer', value, key });
   const ignored = [
     '', '-', '(none)', 'mailto:contact@example.org', 'android-app://com.example.android',
     'not a URL', 'https://user@example.org', 'localhost:8080', 'demo.local', 'http://192.168.1.20', 'http://[::1]',
   ];
   let tree;
   await act(async () => {
-    tree = create(React.createElement(React.Fragment, null, ignored.map(value =>
-      React.createElement(ItemIcon, { key: value, kind: 'referrer', serverUrl: firstServer, value }))));
+    tree = create(React.createElement(React.Fragment, null, ignored.map(value => render(value, value))));
   });
   t.after(async () => { await act(async () => tree.unmount()); });
-  assert.deepEqual(requests, []);
   assert.equal(tree.root.findAllByType('Image').length, 0);
 
-  await act(async () => tree.update(render(null, 'doubao.com')));
-  assert.equal(tree.root.findByType('Image').props.source.uri, 'https://icons.duckduckgo.com/ip3/doubao.com.ico');
-  await act(async () => tree.root.findByType('Image').props.onError());
-  assert.equal(tree.root.findAllByType('Image').length, 0);
-  assert.equal(tree.root.findByType('Globe').props.accessible, false);
-  assert.deepEqual(requests, []);
-
-  await act(async () => tree.update(render(firstServer, 'example.org/old-path')));
-  await act(async () => tree.root.findByType('Image').props.onError());
-  assert.equal(requests[0].domain, 'example.org');
-  await act(async () => tree.update(render(nextServer, 'example.org/old-path')));
-  assert.equal(requests[0].signal.aborted, true);
-  assert.equal(requests[1].serverUrl, nextServer);
-  await act(async () => requests[0].resolve('data:image/png;base64,AQ=='));
-  assert.equal(tree.root.findAllByType('Image').length, 0);
-  await act(async () => requests[1].resolve('data:image/png;base64,Ag=='));
-  assert.equal(tree.root.findByType('Image').props.source.uri, 'data:image/png;base64,Ag==');
-
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  await act(async () => tree.update(render(nextServer, 'new.example.com')));
+  await act(async () => tree.update(render('example.org/old-path')));
+  const previousImage = tree.root.findByType('Image').props;
+  assert.equal(previousImage.source.uri, 'https://icons.duckduckgo.com/ip3/example.org.ico');
+  await act(async () => tree.update(render('new.example.com')));
+  await act(async () => previousImage.onLoad());
   const stalledImage = tree.root.findByType('Image').props;
   assert.equal(stalledImage.source.uri, 'https://icons.duckduckgo.com/ip3/new.example.com.ico');
+  assert.equal(tree.root.findByType('Globe').props.accessible, false);
+
   await act(async () => t.mock.timers.tick(10_000));
-  assert.equal(requests[2].domain, 'new.example.com');
+  assert.equal(tree.root.findAllByType('Image').length, 0);
   await act(async () => stalledImage.onLoad());
   assert.equal(tree.root.findAllByType('Image').length, 0);
-  await act(async () => tree.update(null));
-  assert.equal(requests[2].signal.aborted, true);
+  assert.equal(tree.root.findByType('Globe').props.accessible, false);
+  assert.equal(fetch.mock.callCount(), 0);
 });
 
 test('brand artwork keeps SVG references independent and monochrome marks legible in dark mode', async () => {

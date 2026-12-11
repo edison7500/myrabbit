@@ -15,7 +15,9 @@ MyRabbit is an independent client that connects directly to the Rybbit Cloud or 
 
 ## Network access
 
-Authenticated API requests go directly to the configured server using `Authorization: Bearer <api_key>`, with browser cookies omitted. Keys are not placed in request URLs. The app also requests site favicons from that server's public favicon endpoint without an API key. If the widget cannot use that image, the app requests `/favicon.ico` over HTTPS from the selected website without credentials. Your Rybbit provider controls how its server processes its requests and analytics data. Consult its privacy policy or your self-hosted deployment configuration.
+Authenticated API requests go directly to the configured server using `Authorization: Bearer <api_key>`, with browser cookies omitted. Keys are not placed in request URLs. Your Rybbit provider controls how its server processes its requests and analytics data. Consult its privacy policy or your self-hosted deployment configuration.
+
+MyRabbit requests website icons from DuckDuckGo’s favicon service for the site switcher, site list, Settings, referrer rankings, and iOS widgets. The image URL contains the website hostname. Rybbit API keys, analytics counts, and URL paths or query parameters are excluded from the image request.
 
 Only use a server you trust. Prefer HTTPS, particularly for remote self-hosted deployments. MyRabbit does not bypass TLS certificate verification. API availability and permissions depend on your Rybbit version and key; browser previews also require server CORS support.
 
