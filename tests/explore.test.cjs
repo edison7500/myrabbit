@@ -105,6 +105,17 @@ test('breakdown pagination stops on an empty shifting page and deduplicates by r
   ).map(item => item.value), ['US', 'GB']);
 });
 
+test('browser rankings preserve numeric-looking names from Rybbit', async () => {
+  const config = { mode: 'self-host', baseUrl: baseContext.serverUrl, apiKey: 'synthetic-key' };
+  const { getExploreRanking } = createLoader({ '@/storage/connection': { loadConnection: async () => config } })('src/api/rybbit/explore-charts.ts');
+  global.fetch = async () => response({ data: { data: [
+    { value: 360, count: 7, percentage: 70 }, { value: 'QQBrowser', count: 3, percentage: 30 },
+  ], totalCount: 2 } });
+
+  const { items } = await getExploreRanking(baseContext, 'browser', new AbortController().signal);
+  assert.deepEqual(items.map(item => item.value), ['360', 'QQBrowser']);
+});
+
 test('Content tabs request the exact Web metric parameters and retain Sessions instead of pageviews', async () => {
   const config = { mode: 'self-host', baseUrl: baseContext.serverUrl, apiKey: 'synthetic-key' };
   const chart = createLoader({ '@/storage/connection': { loadConnection: async () => config } })('src/api/rybbit/explore-charts.ts');

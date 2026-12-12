@@ -23,6 +23,7 @@ const load = createLoader(mocks);
 const { getAnalyticsItemIcon, AnalyticsItemIcon } = load('src/components/analytics-item-icon.tsx');
 const { browserLogos } = load('assets/icons/browser-logos/logos.ts');
 const { devicon } = load('assets/icons/devicon/logos.ts');
+const browserAppIcon = name => load(`assets/icons/browser-logos/asia/${name}.png`);
 
 test('technology icons normalize browser aliases and versioned names with stable fallbacks', () => {
   for (const [value, expected, logo] of [
@@ -37,6 +38,21 @@ test('technology icons normalize browser aliases and versioned names with stable
     ['Android Browser', 'Bot', devicon.android], ['Android System WebView', 'Bot', devicon.android],
     ['Chrome WebView', 'CircleDot', devicon.chrome],
     ['UCBrowser', 'AppWindow', browserLogos.ucBrowser], ['UC-Browser 15', 'AppWindow', browserLogos.ucBrowser],
+    ['HeyTap', 'AppWindow', browserAppIcon('heytap-browser')], ['HeyTapBrowser 49', 'AppWindow', browserAppIcon('heytap-browser')],
+    ['OPPO Browser (Chromium)', 'AppWindow', browserAppIcon('heytap-browser')],
+    ['MIUI Browser', 'AppWindow', browserAppIcon('mi-browser')], ['MIUIBrowser', 'AppWindow', browserAppIcon('mi-browser')],
+    ['Mi Browser 14.2', 'AppWindow', browserAppIcon('mi-browser')],
+    ['QQBrowser', 'AppWindow', browserAppIcon('qq-browser')], ['QQBrowserLite', 'AppWindow', browserAppIcon('qq-browser')],
+    ['MQQBrowser15', 'AppWindow', browserAppIcon('qq-browser')],
+    ['Quark', 'AppWindow', browserAppIcon('quark')], ['QuarkPC (UC Browser)', 'AppWindow', browserAppIcon('quark')],
+    ['Huawei Browser', 'AppWindow', browserAppIcon('huawei-browser')], ['HuaweiBrowser 14', 'AppWindow', browserAppIcon('huawei-browser')],
+    ['Sogou Explorer', 'AppWindow', browserAppIcon('sogou-browser')], ['MetaSr 2', 'AppWindow', browserAppIcon('sogou-browser')],
+    ['Vivo Browser', 'AppWindow', browserAppIcon('vivo-browser')], ['vivoBrowser', 'AppWindow', browserAppIcon('vivo-browser')],
+    ['360', 'AppWindow', browserAppIcon('360-secure-browser')], ['QihooBrowser', 'AppWindow', browserAppIcon('360-secure-browser')],
+    ['Baidu Mobile Browser', 'AppWindow', browserAppIcon('baidu-mobile-browser')],
+    ['Coc Coc', 'AppWindow', browserAppIcon('coc-coc')], ['Cốc Cốc', 'AppWindow', browserAppIcon('coc-coc')],
+    ['Whale', 'AppWindow', browserAppIcon('whale')], ['Naver Whale Browser', 'AppWindow', browserAppIcon('whale')],
+    ['Silk', 'AppWindow', load('assets/icons/browser-logos/silk.png')], ['Amazon Silk 124', 'AppWindow', load('assets/icons/browser-logos/silk.png')],
     ['IE11', 'Orbit', browserLogos.internetExplorer], ['MSIE', 'Orbit', browserLogos.internetExplorer],
     ['Internet Explorer', 'Orbit', browserLogos.internetExplorer], ['IEMobile', 'Orbit', browserLogos.internetExplorer],
     ['Opera', 'Circle', devicon.opera], ['Opera GX', 'Circle', browserLogos.operaGx],
@@ -45,6 +61,8 @@ test('technology icons normalize browser aliases and versioned names with stable
     ['Arc Search', 'AppWindow', browserLogos.arc], ['WeChat (Mobile Safari)', 'MessagesSquare', browserLogos.weChat],
     ['Firefox Focus', 'Flame', browserLogos.firefoxFocus], ['Tor Browser (Firefox)', 'Shield', browserLogos.tor],
     ['', 'AppWindow'], ['Unknown browser', 'AppWindow'], ['Edgewood', 'AppWindow'], ['Arcade', 'AppWindow'],
+    ['Quarkless Browser', 'AppWindow'], ['Tencent QQ', 'AppWindow'], ['Mint Browser', 'AppWindow'],
+    ['Baidu', 'AppWindow'], ['Baidu Browser', 'AppWindow'], ['Sogou Mobile', 'AppWindow'], ['360 Speed Browser', 'AppWindow'],
   ]) {
     const [icon, brand] = getAnalyticsItemIcon('browser', value);
     assert.equal(icon, expected, value);
@@ -70,6 +88,34 @@ test('technology icons normalize browser aliases and versioned names with stable
     assert.equal(brand, logo, value);
   }
   assert.deepEqual(getAnalyticsItemIcon('dimensions', '1920x1080'), ['ScanLine']);
+});
+
+test('bundled browser artwork renders as a decorative image with a local fallback', async t => {
+  let tree;
+  const render = value => React.createElement(AnalyticsItemIcon, { kind: 'browser', value });
+  await act(async () => { tree = create(render('HeyTap')); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const image = () => tree.root.findByType('Image').props;
+  assert.equal(image().source, browserAppIcon('heytap-browser'));
+  assert.equal(image().accessible, false);
+  assert.equal(image().style.width, 17);
+  await act(async () => image().onError());
+  assert.equal(tree.root.findAllByType('Image').length, 0);
+  assert.equal(tree.root.findByType('AppWindow').props.accessible, false);
+  await act(async () => tree.update(render('Quark')));
+  assert.equal(image().source, browserAppIcon('quark'));
+});
+
+test('bundled browser artwork also supports Expo Web asset descriptors', async t => {
+  const source = { uri: '/assets/heytap-browser.png', width: 64, height: 64 };
+  const { AnalyticsItemIcon: WebAnalyticsItemIcon } = createLoader({
+    ...mocks,
+    '../../assets/icons/browser-logos/asia/heytap-browser.png': source,
+  })('src/components/analytics-item-icon.tsx');
+  let tree;
+  await act(async () => { tree = create(React.createElement(WebAnalyticsItemIcon, { kind: 'browser', value: 'HeyTap' })); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  assert.equal(tree.root.findByType('Image').props.source, source);
 });
 
 test('referrer icons match real hosts and subdomains without matching lookalike domains', () => {

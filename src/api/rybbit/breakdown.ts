@@ -53,10 +53,10 @@ function optionalNonNegative(value: unknown, field: string) {
   return number;
 }
 
-function parseItem(raw: unknown, isUtm: boolean): BreakdownItem {
+function parseItem(raw: unknown, allowNumericValue: boolean): BreakdownItem {
   const item = object(raw);
-  // Rybbit's ClickHouse result parser can coerce numeric-looking UTM values.
-  const value = isUtm && typeof item.value === 'number' && Number.isFinite(item.value) ? String(item.value) : item.value;
+  // Rybbit can return numeric-looking labels such as browser "360" as numbers.
+  const value = allowNumericValue && typeof item.value === 'number' && Number.isFinite(item.value) ? String(item.value) : item.value;
   if (typeof value !== 'string') throw new Error('Unexpected breakdown value from Rybbit.');
   const count = finiteNumber(item.count, 'count');
   const percentage = finiteNumber(item.percentage, 'percentage');
@@ -98,8 +98,8 @@ export async function getBreakdown({ context, dimension, page = 1, limit = 100 }
     !Number.isInteger(payload.totalCount) || payload.totalCount < 0) {
     throw new Error('Unexpected breakdown response from Rybbit.');
   }
-  const isUtm = dimension.startsWith('utm_');
-  const items = payload.data.map(item => parseItem(item, isUtm));
+  const allowNumericValue = dimension === 'browser' || dimension.startsWith('utm_');
+  const items = payload.data.map(item => parseItem(item, allowNumericValue));
   const fetchedThrough = (page - 1) * limit + items.length;
   return {
     items,

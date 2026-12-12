@@ -216,27 +216,35 @@ test('Technology previews and detail lists share item icons for each category', 
   const { ExploreCharts } = load('src/features/explore/explore-charts.tsx');
   const Detail = load('src/features/explore/chart-detail-screen.tsx').default;
   const choices = [
-    ['Browsers', 'browser', 'Edge', 'SvgXml'], ['Devices', 'device_type', 'mobile', 'Smartphone'],
+    ['Browsers', 'browser', 'QQBrowser', 'Image'], ['Devices', 'device_type', 'mobile', 'Smartphone'],
     ['Operating Systems', 'operating_system', 'Ubuntu', 'SvgXml'], ['Screen Dimensions', 'dimensions', '1920x1080', 'ScanLine'],
   ];
   const loadRanking = async (query, kind) => {
     const choice = choices.find(([, value]) => value === kind);
     return { items: choice ? [{ value: choice[2], count: 12 }] : [], totalCount: choice ? 1 : 0, nextPage: null };
   };
+  const loadTechnologyDetails = async () => [{ value: 'QQBrowser 18', count: 7, percentage: 100 }];
   let preview; let detail;
-  await act(async () => { preview = create(React.createElement(ExploreCharts, { context, loadRanking, loadWeekly: async () => [] })); });
+  await act(async () => { preview = create(React.createElement(ExploreCharts, { context, loadRanking, loadTechnologyDetails, loadWeekly: async () => [] })); });
   t.after(async () => { await act(async () => { preview.unmount(); detail?.unmount(); }); });
   for (const [label, kind, value, icon] of choices) {
     await act(async () => preview.root.findByProps({ accessibilityLabel: `Technology: ${label}` }).props.onPress());
     await act(async () => {
       detail = detail || create(null);
-      detail.update(React.createElement(Detail, { key: kind, section: 'technology', kind, loadRanking }));
+      detail.update(React.createElement(Detail, { key: kind, section: 'technology', kind, loadRanking, loadTechnologyDetails }));
     });
     for (const tree of [preview, detail]) {
       const row = tree.root.findByProps({ accessibilityLabel: `${value}, 12 sessions` });
       const { props } = row.findByType(icon);
       assert.equal(icon === 'SvgXml' ? props.override.accessible : props.accessible, false);
       assert.equal(row.props.accessible, true);
+      if (icon === 'Image') {
+        assert.equal(props.source, load('assets/icons/browser-logos/asia/qq-browser.png'));
+        const disclosure = tree === preview ? row : tree.root.findByProps({ accessibilityLabel: 'Expand QQBrowser versions' });
+        await act(async () => disclosure.props.onPress());
+        const version = tree.root.findByProps({ accessibilityLabel: 'QQBrowser 18, 7 sessions' });
+        assert.equal(version.findByType('Image').props.source, props.source);
+      }
     }
   }
 });

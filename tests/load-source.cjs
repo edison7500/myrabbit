@@ -6,8 +6,14 @@ const ts = require('typescript');
 // Compile the real TS modules with the installed compiler; replace only platform boundaries.
 module.exports = function createLoader(mocks = {}) {
   const cache = new Map();
+  const assetIds = new Map();
   function load(file) {
     const absolute = path.resolve(file);
+    if (absolute.endsWith('.png')) {
+      fs.accessSync(absolute, fs.constants.R_OK);
+      if (!assetIds.has(absolute)) assetIds.set(absolute, assetIds.size + 1);
+      return assetIds.get(absolute);
+    }
     if (cache.has(absolute)) return cache.get(absolute).exports;
     const source = fs.readFileSync(absolute, 'utf8');
     const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;

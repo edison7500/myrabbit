@@ -3,7 +3,8 @@ import {
   Globe, Grid2X2, Laptop, Mail, MessagesSquare, Monitor, MonitorSmartphone, Orbit, Play,
   Rss, ScanLine, Search, Shield, Smartphone, Tablet, Terminal, Tv, Watch, type LucideIcon,
 } from 'lucide-react-native';
-import { createElement, useId, type ReactElement } from 'react';
+import { Image, type ImageSource } from 'expo-image';
+import { createElement, useId, useState, type ReactElement } from 'react';
 import { View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
@@ -16,9 +17,11 @@ import { browserLogos } from '../../assets/icons/browser-logos/logos';
 import { devicon } from '../../assets/icons/devicon/logos';
 
 export type AnalyticsIconKind = 'browser' | 'device_type' | 'operating_system' | 'dimensions' | 'referrer';
-type AnalyticsIconMatch = readonly [Icon: LucideIcon, logo?: string];
+type RasterArtwork = ImageSource | number;
+type AnalyticsIconMatch = readonly [Icon: LucideIcon, logo?: string | RasterArtwork];
 type AnalyticsIconRule = readonly [pattern: RegExp, match: AnalyticsIconMatch];
 const iconSize = 17;
+const rasterLogoStyle = { width: iconSize, height: iconSize, borderRadius: 3 };
 
 // Match browser variants with their own artwork before the broader browser families.
 const browserIcons: readonly AnalyticsIconRule[] = [
@@ -27,6 +30,19 @@ const browserIcons: readonly AnalyticsIconRule[] = [
   [/\bsamsung ?(?:internet|browser)\b/u, [Orbit, browserLogos.samsungInternet]],
   [/\b(?:duck ?duck ?go|ddg)\b/u, [Search, browserLogos.duckDuckGo]],
   [/\b(?:gsa|google search(?: app)?)\b/u, [Search, devicon.google]],
+  [/\b(?:hey ?tap(?: ?browser)?|oppo ?browser)\b/u, [AppWindow, require('../../assets/icons/browser-logos/asia/heytap-browser.png')]],
+  [/\b(?:miui(?: ?browser)?|mi ?browser|xiaomi ?browser)\b/u, [AppWindow, require('../../assets/icons/browser-logos/asia/mi-browser.png')]],
+  [/\bm?qq ?browser(?: ?(?:lite|mini))?\b/u, [AppWindow, require('../../assets/icons/browser-logos/asia/qq-browser.png')]],
+  [/\bquark(?: ?(?:browser|pc))?\b/u, [AppWindow, require('../../assets/icons/browser-logos/asia/quark.png')]],
+  [/\b(?:huawei ?browser|hbpc)\b/u, [AppWindow, require('../../assets/icons/browser-logos/asia/huawei-browser.png')]],
+  [/\b(?:sogou ?(?:explorer|browser)|metasr)\b/u, [AppWindow, require('../../assets/icons/browser-logos/asia/sogou-browser.png')]],
+  [/\bvivo ?browser\b/u, [AppWindow, require('../../assets/icons/browser-logos/asia/vivo-browser.png')]],
+  [/^360(?: \d|$)|\b(?:360 ?(?:secure ?browser|browser|se)|qihoo ?browser)\b/u,
+    [AppWindow, require('../../assets/icons/browser-logos/asia/360-secure-browser.png')]],
+  [/\bbaidu ?mobile(?: ?browser)?\b/u, [AppWindow, require('../../assets/icons/browser-logos/asia/baidu-mobile-browser.png')]],
+  [/\b(?:cốc ?cốc|coc ?coc)\b/u, [AppWindow, require('../../assets/icons/browser-logos/asia/coc-coc.png')]],
+  [/\b(?:naver ?)?whale(?: ?browser)?\b/u, [AppWindow, require('../../assets/icons/browser-logos/asia/whale.png')]],
+  [/\b(?:amazon ?)?silk(?: ?browser)?\b/u, [AppWindow, require('../../assets/icons/browser-logos/silk.png')]],
   [/\bandroid (?:browser|(?:system )?web ?view)\b/u, [Bot, devicon.android]],
   [/\b(?:uc ?browser|uc ?web|uc mini)\b/u, [AppWindow, browserLogos.ucBrowser]],
   [/\bbrave\b/u, [Shield, browserLogos.brave]],
@@ -134,11 +150,19 @@ function BrandLogo({ logo, color, fallback }: { logo: string; color: string; fal
   return <SvgXml xml={xml} override={{ width: iconSize, height: iconSize, color, accessible: false }} fallback={fallback} />;
 }
 
+function RasterBrandLogo({ source, fallback }: { source: RasterArtwork; fallback: ReactElement }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? fallback : <Image source={source} style={rasterLogoStyle} contentFit="contain"
+    accessible={false} onError={() => setFailed(true)} />;
+}
+
 export function AnalyticsItemIcon({ kind, value }: { kind: AnalyticsIconKind; value: string }) {
   const { colors, scheme } = useTheme();
   const [Icon, logo] = getAnalyticsItemIcon(kind, value);
   const fallback = createElement(Icon, { size: iconSize, strokeWidth: 1.8, color: colors.accent, accessible: false });
-  const artwork = logo ? <BrandLogo logo={logo} color={colors.text} fallback={fallback} /> : fallback;
+  const artwork = typeof logo === 'string' ? <BrandLogo logo={logo} color={colors.text} fallback={fallback} />
+    : logo === undefined ? fallback
+      : <RasterBrandLogo key={typeof logo === 'number' ? logo : logo.uri} source={logo} fallback={fallback} />;
   return <View accessible={false} aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={themedStyles[scheme].badge}>
     {kind === 'referrer' ? <SiteIcon domain={value} size={iconSize} fallback={artwork} /> : artwork}
   </View>;
