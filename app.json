@@ -45,6 +45,7 @@
     "plugins": [
       "./plugins/with-ios-script-sandboxing",
       "./plugins/with-ios-widgets",
+      "./plugins/with-ios-pod-warnings",
       "./plugins/with-android-release-signing",
       [
         "expo-secure-store",

@@ -167,3 +167,84 @@ test('visitor requests preserve auth and permission failures and reject stale, a
   cancelled.abort();
   await assert.rejects(visitor.deleteRealtimeVisitor(target, cancelled.signal), { name: 'AbortError' });
 });
+
+const sessionApi = fixture('src/api/rybbit/realtime.ts');
+const session = {
+  session_id: 'sess/1?#', user_id: 'device', identified_user_id: target.userId,
+  session_start: '2026-12-06 03:00:00', session_end: '2026-12-06 03:04:00',
+  events: 3, pageviews: 7, browser_version: 123, screen_width: 1440,
+};
+
+test('visitor sessions query the selected identity, dates, timezone, filters and page independently of Realtime', async () => {
+  global.fetch = async (input, options) => {
+    const url = new URL(input);
+    assert.equal(url.pathname, '/prefix/api/sites/site%2F1/sessions');
+    assert.equal(url.searchParams.get('user_id'), target.userId);
+    assert.equal(url.searchParams.get('start_date'), '2026-11-30');
+    assert.equal(url.searchParams.get('end_date'), '2026-12-06');
+    assert.equal(url.searchParams.get('time_zone'), context.timeZone);
+    assert.deepEqual(JSON.parse(url.searchParams.get('filters')), context.filters);
+    assert.equal(url.searchParams.get('page'), '2');
+    assert.equal(url.searchParams.get('limit'), '10');
+    assert.equal(url.searchParams.has('past_minutes_start'), false);
+    assert.equal(options.headers.Authorization, 'Bearer fixture-key');
+    assert.equal(options.credentials, 'omit');
+    return reply({ data: [{ ...session, button_clicks: 4, copies: 1, form_submits: 2, input_changes: 5, errors: 1 }] });
+  };
+  const [row] = await visitor.getRealtimeVisitorSessions(target, context, 2, signal);
+  assert.equal(row.events, 15);
+  assert.equal(row.session_id, session.session_id);
+  global.fetch = async () => reply({ data: [{ ...session, identified_user_id: '' }] });
+  await assert.rejects(visitor.getRealtimeVisitorSessions(target, context, 1, signal), /Unexpected visitor/);
+  const anonymous = { ...target, userId: 'device' };
+  assert.equal((await visitor.getRealtimeVisitorSessions(anonymous, context, 1, signal)).length, 1);
+  global.fetch = async () => reply({ data: [] });
+  assert.deepEqual(await visitor.getRealtimeVisitorSessions(target, context, 1, signal), []);
+});
+
+test('session details request one encoded session and page through events with UTC timestamps', async () => {
+  global.fetch = async (input, options) => {
+    const url = new URL(input);
+    assert.equal(url.pathname, '/prefix/api/sites/site%2F1/sessions/sess%2F1%3F%23');
+    assert.deepEqual(Object.fromEntries(url.searchParams), { limit: '20', offset: '20' });
+    assert.equal(options.headers.Authorization, 'Bearer fixture-key');
+    assert.equal(options.credentials, 'omit');
+    return reply({ data: { session, events: [
+      { type: 'pageview', timestamp: '2026-12-06 03:00:00.123', pathname: '/', page_title: 'Home' },
+      { type: 'custom_event', timestamp: '2026-12-06T11:04:00+08:00', event_name: 'signup' },
+    ], pagination: { offset: 20, limit: 20, total: 22, hasMore: false } } });
+  };
+  const details = await sessionApi.getSessionDetails(target, session.session_id, 2, signal);
+  assert.equal(details.session.browser_version, '123');
+  assert.equal(details.session.screen_width, 1440);
+  assert.equal(details.session.events, 3);
+  assert.equal(details.total, 22);
+  assert.equal(details.hasMore, false);
+  assert.equal(details.events[0].timestamp, '2026-12-06T03:00:00.123Z');
+  assert.equal(details.events[0].title, 'Home');
+  assert.equal(details.events[1].timestamp, '2026-12-06T03:04:00.000Z');
+  assert.equal(details.events[1].name, 'signup');
+});
+
+test('session details reject mismatches and malformed data and distinguish missing sessions from permission errors', async () => {
+  const read = () => sessionApi.getSessionDetails(target, session.session_id, 1, signal);
+  for (const fields of [
+    { session: { ...session, session_id: 'another' } }, { events: null },
+    { events: [{ type: 'pageview', timestamp: 'invalid' }] },
+    { events: [{ type: 'pageview', timestamp: session.session_start, pathname: {} }] },
+    { pagination: { total: -1 } }, { pagination: { hasMore: 'true' } }, { pagination: { offset: 20 } },
+  ]) {
+    global.fetch = async () => reply({ data: { session, events: [], ...fields } });
+    await assert.rejects(read(), /Unexpected session/);
+  }
+  global.fetch = async () => reply({ data: { session, events: [] } });
+  assert.equal((await read()).hasMore, false);
+  global.fetch = async () => reply({}, 404);
+  assert.equal(await read(), null);
+  global.fetch = async () => reply({}, 403);
+  await assert.rejects(read(), { code: 'forbidden' });
+  global.fetch = async () => assert.fail('invalid request must not reach the server');
+  await assert.rejects(sessionApi.getSessionDetails(target, '..', 1, signal), /Unexpected session/);
+  await assert.rejects(sessionApi.getSessionDetails(target, 's', 1, AbortSignal.abort()), { name: 'AbortError' });
+  await assert.rejects(visitor.getRealtimeVisitorSessions({ ...target, userId: '' }, context, 1, signal));
+});

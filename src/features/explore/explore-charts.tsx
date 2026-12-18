@@ -10,9 +10,10 @@ import { useCallback, useImperativeHandle, useMemo, useState, type ReactNode, ty
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { analyticsQueryIdentity, type AnalyticsQueryContext } from '@/api/rybbit/analytics-context';
 import {
-  getExploreRanking, getWeeklyTrend, weeklyHeatmap, weeklyMetrics,
+  getCompleteRanking, getExploreRanking, getWeeklyTrend, type Ranking, weeklyHeatmap, weeklyMetrics,
   type getEventProperties, type HourlyPoint, type RankingKind, type RankingItem, type WeeklyMetric,
 } from '@/api/rybbit/explore-charts';
+import { ConnectionError } from '@/api/rybbit/request';
 import { getTechnologyDetails, type TechnologyDetailKind } from '@/api/rybbit/technology-details';
 import { SectionHeading, Surface } from '@/components/analytics-ui';
 import { AnalyticsItemIcon } from '@/components/analytics-item-icon';
@@ -20,11 +21,13 @@ import { LoadingSkeleton } from '@/components/loading-skeleton';
 import type { ScreenSection } from '@/components/screen';
 
 import { countryFlag } from '@/features/realtime/session-presentation';
+import { canPlotCountry, CountryMap } from './country-map';
 import { EventProperties, useEventDisclosure, type EventDisclosure } from './event-properties';
 import { useChartResource } from './use-chart-resource';
 
 export type ExploreChartsHandle = { refresh: () => Promise<unknown> };
-type Choice = { value: RankingKind; label: string; labelZh: string };
+export type RankingTab = RankingKind | 'map';
+type Choice = { value: RankingTab; label: string; labelZh: string };
 const content: Choice[] = [
   { value: 'pathname', label: 'Pages', labelZh: '页面' }, { value: 'page_title', label: 'Titles', labelZh: '页面标题' },
   { value: 'entry_page', label: 'Entries', labelZh: '入口页' }, { value: 'exit_page', label: 'Exits', labelZh: '退出页' },
@@ -36,7 +39,8 @@ const devices: Choice[] = [
 ];
 const locations: Choice[] = [
   { value: 'country', label: 'Countries', labelZh: '国家或地区' }, { value: 'region', label: 'Regions', labelZh: '地区' }, { value: 'city', label: 'Cities', labelZh: '城市' },
-  { value: 'language', label: 'Languages', labelZh: '语言' }, { value: 'timezone', label: 'Timezones', labelZh: '时区' },
+  { value: 'language', label: 'Languages', labelZh: '语言' }, { value: 'map', label: 'Map', labelZh: '地图' },
+  { value: 'timezone', label: 'Timezones', labelZh: '时区' },
 ];
 const events: Choice[] = [
   { value: 'custom', label: 'Custom Events', labelZh: '自定义事件' }, { value: 'outbound', label: 'Outbound', labelZh: '出站链接' },
@@ -118,6 +122,48 @@ export function ChartStatus({ title, loading, error, empty, children, onRetry }:
   </>;
 }
 
+// Map is a presentation of the country ranking, never a server parameter.
+export function useRankingView(section: RankingSection, context: AnalyticsQueryContext, load: typeof getExploreRanking,
+  detail = false, initialTab?: RankingTab) {
+  const options = rankingSections[section].choices;
+  const [tab, setTab] = useState(options.find(choice => choice.value === initialTab)?.value ?? options[0].value);
+  const [mapAvailable, setMapAvailable] = useState(false);
+  const kind = tab === 'map' ? 'country' : tab;
+  const resourceKey = useMemo(() => ({ context, kind }), [context, kind]);
+  const loader = useCallback(async (signal: AbortSignal) => {
+    try {
+      const result = detail ? await getCompleteRanking(context, kind, signal, load) : await load(context, kind, signal);
+      if (!signal.aborted && kind === 'country') setMapAvailable(result.items.some(canPlotCountry));
+      return result;
+    } catch (error) {
+      const transient = error instanceof ConnectionError &&
+        (error.code === 'timeout' || error.code === 'unreachable' || (error.code === 'server' && error.status !== 501));
+      if (!signal.aborted && kind === 'country' && !transient) setMapAvailable(false);
+      throw error;
+    }
+  }, [context, detail, kind, load]);
+  const resource = useChartResource(loader, resourceKey);
+  const choices = options.filter(choice => choice.value !== 'map' || mapAvailable);
+  const activeTab = tab === 'map' && !mapAvailable ? 'country' : tab;
+  const selected = choices.find(choice => choice.value === activeTab)!;
+  return { activeTab, setTab, choices, selected, kind, resource };
+}
+
+function PaginatedMapPreview({ context, firstPage, load }: {
+  context: AnalyticsQueryContext; firstPage: Ranking; load: typeof getExploreRanking;
+}) {
+  const { text } = useLanguage();
+  // Keep the normal preview request small and only fetch remaining pages while the map is open.
+  const loader = useCallback((signal: AbortSignal) => getCompleteRanking(context, 'country', signal,
+    (query, kind, signal, page) => page === 1 ? Promise.resolve(firstPage) : load(query, kind, signal, page)),
+  [context, firstPage, load]);
+  const resource = useChartResource(loader);
+  return <ChartStatus title={text('Map', '地图')} loading={resource.loading} error={resource.error}
+    empty={!resource.data} onRetry={resource.reload}>
+    {resource.data ? <CountryMap items={resource.data.items} label={rankingLabel} /> : null}
+  </ChartStatus>;
+}
+
 function useRankingSection(section: RankingSection, context: AnalyticsQueryContext, load: typeof getExploreRanking,
   { onBrowserSelect, eventDisclosure, technologyDisclosure }: {
     onBrowserSelect?: (value: string) => void; eventDisclosure?: EventDisclosure; technologyDisclosure?: TechnologyDisclosure;
@@ -126,40 +172,42 @@ function useRankingSection(section: RankingSection, context: AnalyticsQueryConte
   const styles = themedStyles[scheme];
   const router = useRouter();
   const { language, text } = useLanguage();
-  const { title, titleZh, Icon, choices, eventCounts } = rankingSections[section];
+  const { title, titleZh, Icon, eventCounts } = rankingSections[section];
   const sectionLabel = text(title, titleZh);
-  const [kind, setKind] = useState(choices[0].value);
-  const resourceKey = useMemo(() => ({ context, kind }), [context, kind]);
-  const loader = useCallback((signal: AbortSignal) => load(context, kind, signal), [context, kind, load]);
-  const resource = useChartResource(loader, resourceKey);
+  const { activeTab, setTab, choices, selected, kind, resource } = useRankingView(section, context, load);
   const items = resource.data?.items ?? [];
   const visible = items.slice(0, 5);
   const maximum = Math.max(1, ...items.map(item => item.count));
-  const selected = choices.find(choice => choice.value === kind)!;
   const selectedLabel = text(selected.label, selected.labelZh);
+  const map = activeTab === 'map' && resource.data;
+  const preview = map ? (
+    map.nextPage === null
+      ? <CountryMap items={map.items} label={rankingLabel} />
+      : <PaginatedMapPreview context={context} load={load} firstPage={map} />
+  ) : null;
   const header = <SectionHeading title={sectionLabel} icon={Icon} accessibilityLabel={text(`See all ${sectionLabel}`, `查看全部${sectionLabel}`)}
-    onPress={() => router.push({ pathname: '/explore/[section]', params: { section, kind } })} />;
+    onPress={() => router.push({ pathname: '/explore/[section]', params: { section, kind: activeTab } })} />;
   const content = <Surface style={styles.card}>
-      <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+      <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} contentContainerStyle={section === 'locations' ? styles.locationTabs : styles.tabs}>
         {choices.map(choice => <Pressable key={choice.value} accessibilityRole="tab" accessibilityLabel={text(`${sectionLabel}: ${choice.label}`, `${sectionLabel}：${choice.labelZh}`)}
-          accessibilityState={{ selected: choice.value === kind }} aria-selected={choice.value === kind}
+          accessibilityState={{ selected: choice.value === activeTab }} aria-selected={choice.value === activeTab}
           onPress={() => {
-            if (choice.value !== kind) {
+            if (choice.value !== activeTab) {
               eventDisclosure?.close();
               technologyDisclosure?.close();
             }
-            setKind(choice.value);
+            setTab(choice.value);
           }}
-          style={[styles.tab, choice.value === kind && styles.selectedTab]}>
-          <Text style={[styles.tabText, choice.value === kind && styles.selectedTabText]}>{text(choice.label, choice.labelZh)}</Text>
+          style={[styles.tab, choice.value === activeTab && styles.selectedTab]}>
+          <Text style={[styles.tabText, choice.value === activeTab && styles.selectedTabText]}>{text(choice.label, choice.labelZh)}</Text>
         </Pressable>)}
       </ScrollView>
-      <View style={styles.columnHeading}><Text style={styles.secondary}>{selectedLabel}</Text><Text style={styles.secondary}>{eventCounts ? text('Count', '次数') : text('Sessions', '会话数')}</Text></View>
+      {activeTab !== 'map' ? <View style={styles.columnHeading}><Text style={styles.secondary}>{selectedLabel}</Text><Text style={styles.secondary}>{eventCounts ? text('Count', '次数') : text('Sessions', '会话数')}</Text></View> : null}
       <ChartStatus title={selectedLabel} loading={resource.loading} error={resource.error} empty={items.length === 0} onRetry={resource.reload}>
-        {visible.map(item => <RankingBar key={item.value} item={item} kind={kind} maximum={maximum} firstPercentage={items[0]?.percentage}
+        {preview ?? visible.map(item => <RankingBar key={item.value} item={item} kind={kind} maximum={maximum} firstPercentage={items[0]?.percentage}
           eventCounts={eventCounts} onSelect={kind === 'browser' ? onBrowserSelect : undefined}
           eventDisclosure={eventDisclosure} technologyDisclosure={technologyDisclosure} />)}
-        {items.length ? <Text style={styles.caption}>{text(
+        {!preview && items.length ? <Text style={styles.caption}>{text(
           `Showing ${visible.length} of ${resource.data!.totalCount.toLocaleString()}`,
           `显示 ${visible.length} 项，共 ${resource.data!.totalCount.toLocaleString(language)} 项`,
         )}{resource.loading ? text(' · Updating…', ' · 正在更新…') : ''}</Text> : null}
@@ -340,6 +388,7 @@ export function WeeklyHeatmap({ points, metric }: { points: HourlyPoint[]; metri
 const themedStyles = createThemedStyles(colors => ({
   sections: { gap: 28 }, section: { gap: 12 },
   card: { gap: 12 },
+  locationTabs: { gap: 12 },
   tabs: { gap: 20 }, tab: { minHeight: 44, justifyContent: 'center', borderBottomWidth: 2, borderColor: 'transparent' },
   selectedTab: { borderColor: colors.accent }, tabText: { color: colors.muted, fontSize: 14, fontWeight: '500' },
   selectedTabText: { color: colors.accent, fontWeight: '600' },

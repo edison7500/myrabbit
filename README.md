@@ -20,6 +20,8 @@ MyRabbit brings your [Rybbit](https://rybbit.com/) website analytics to your pho
 
 **v0.1.0 for Android** was published on October 23, 2026. Download the signed APK and SHA-256 checksum from [GitHub Releases](https://github.com/edison7500/myrabbit/releases/tag/v0.1.0). F-Droid packaging is in preparation; Linux x86_64 build validation and F-Droid review remain pending.
 
+The published APK supports [one saved connection](fastlane/metadata/android/en-US/full_description.txt). The features and instructions below describe the current source tree. [Build from source](#development) for multiple connections, visitor profiles, and AI reports.
+
 ## Features
 
 - **Dashboard:** unique users, sessions, pageviews, pages per session, bounce rate, and session duration, with previous-period comparisons when available and selectable date ranges. Each card opens Metric Trends and takes you to its chart. All six charts are on the same scrollable page in Dashboard order.
@@ -27,13 +29,15 @@ MyRabbit brings your [Rybbit](https://rybbit.com/) website analytics to your pho
 - **Metric chart layout:** In a short landscape window, the chart opened from the Dashboard fills the screen. Taller windows, including the unfolded iPhone Duo display, show the chart list. Each chart's fullscreen button opens it in the current window size with a native fade.
 - **iOS Home Screen widgets:** Small shows unique users; Medium shows users, pageviews, and bounce rate; Large shows all six metrics, the site, and the last successful update. Widgets follow the app’s reporting period up to seven days and show unfiltered totals for the selected site and analytics timezone.
 - **Traffic exploration:** visitor/pageview charts, referrers, content, technology, locations, events, and a weekly trends heatmap, with detailed rankings. Browser and operating system rows show bundled brand artwork where available, including HeyTap, Mi Browser, QQ Browser, Quark, Huawei Browser, Sogou Explorer, and Vivo Browser. See the [browser artwork sources](assets/icons/browser-logos/README.md) and [Devicon license](assets/icons/devicon/LICENSE).
+- **Explore → Locations → Map** shows sessions by country for the selected dates and filters. Tap a shaded area or dot to see its count and share. Open Locations details to pinch to zoom up to 6× and drag the enlarged map. At the original size, a vertical swipe scrolls the list. Map appears only when Countries returns traffic with recognizable country codes. The app draws the map locally using bundled [Natural Earth boundaries](https://www.naturalearthdata.com/about/terms-of-use/).
 - **Technology versions:** Expand browser and operating system rows in Explore or the full Technology list to see up to 10 versions and their session counts for the selected dates and filters. On browser rows, tap the arrow to expand or the name to filter traffic.
 - **Custom event properties:** Tap a custom event in Explore or the full events list to see its property values, occurrence counts, and shares within each property for the selected date range and filters.
 - **Traffic sources:** Switch between Referrers, Channels, and UTM in Explore. Choose UTM source, medium, campaign, term, or content to see session counts. The full list opens on the currently selected breakdown and supports refresh and pagination.
 - **Click filters:** Tap a referrer, channel, UTM value, or browser row in Explore or its full list to filter analytics on the server. Filters from different dimensions combine. Another value replaces the same dimension, and tapping the selected value removes it. Active chips on Dashboard, Explore, and details let you remove individual filters or clear all. Filters are session-only and reset when switching sites or connections.
 - **Traffic time axis:** Explore and Traffic details show the full Today (00:00–24:00), This Week (Monday–Sunday), or This Month (first–last day) in the analytics timezone. The current bucket is marked as in progress; future time stays blank.
 - **Saved date range:** Dashboard, Explore, and analytics details share the last selected preset or custom dates, restored after restarting the app. Relative presets such as Last 7 Days stay relative to the current date. The preference is kept when switching sites or replacing/removing a connection.
-- **Realtime activity:** the latest 100 sessions from the last 30 minutes, refreshed every 30 seconds while the list is visible and active. Tap a session to open the visitor profile with date and traffic filters, stats, acquisition, device details, Top Pages, Events, an activity calendar, and journeys. Older servers can still show the selected session when visitor profiles are unavailable.
+- **Realtime activity:** the latest 100 sessions from the last 30 minutes, refreshed every 30 seconds while the list is visible and active. When available, the count at the right of the site header shows unique visitors active in the last 5 minutes. A green ring pulses around the dot unless Reduce Motion is enabled. Tap a session to open the visitor profile with its own date and traffic filters, stats, acquisition, device details, Top Pages, Events, an activity calendar, and journeys. Older servers can still show the selected session when visitor profiles are unavailable.
+- **Session details:** In a visitor profile, tap **Sessions** to jump to the history for the selected dates and filters. Tap any session to open its full timeline of pageviews and events, duration, acquisition, location, and device details.
 - **Cloud and self-hosted connections:** save multiple Rybbit connections, each with its own API key and last selected site. Test each connection before saving. Use **Connection setup** to add, switch, edit, or remove connections. **Switch site** opens the saved site list. Use **Refresh sites** to fetch updates after the first successful load.
 - **Website icons:** The site switcher, site list, Settings, referrer rankings, and iOS widgets use DuckDuckGo’s favicon service. The request uses the website hostname. The app shows bundled artwork or a Lucide icon while an icon loads or if the request fails.
 - **Appearance:** Open the Theme row in Settings to choose Light, Dark, or Auto to follow your device.
@@ -52,10 +56,16 @@ Authentic Android screenshots are still pending and will be added to this page a
 ## Getting Started
 
 1. Open your Rybbit web interface (Cloud or self-hosted) and create an API key in its settings. See Rybbit’s [API key guide](https://rybbit.com/docs/api/getting-started). The key needs access to organization/site discovery and analytics reads. For event names and properties on servers with scoped keys, include `events:read`.
-2. Install the Android APK from [GitHub Releases](https://github.com/edison7500/myrabbit/releases/tag/v0.1.0), or build the app using the development commands below. Tap **Add connection** on the startup screen to open the connection form. Choose Cloud or enter your self-hosted server URL, then paste the API key.
-3. Tap **Test Connection**, then **Save & Continue** after verification. MyRabbit opens the first accessible site for the new connection. Open **Switch site** to choose a site from any saved connection.
+2. Open the [Android release](https://github.com/edison7500/myrabbit/releases/tag/v0.1.0) or your [local build](#development). Tap **Add connection** on the startup screen (**Add a site** in Android v0.1.0). Choose **Cloud** or enter your self-hosted server URL, then paste the API key.
+3. Tap **Test Connection**, then **Save & Continue**. The test checks organization access. MyRabbit then looks up accessible sites and opens the first one. If the list is empty, check site access in Rybbit and tap **Refresh sites**.
 
-You need an existing Rybbit site with analytics data. MyRabbit does not create server-side sites or sign in with a username/password. Removing a connection clears only local credentials and site selection; your Rybbit sites and analytics remain on the server. Self-hosted API availability varies by server version; browser previews also require server CORS support.
+You need an existing Rybbit site to view analytics. Self-hosted API availability varies by server version. Browser previews also require server CORS support and lose saved connections on refresh.
+
+### Managing connections and sites
+
+- **Settings → Connection setup** lets you add a connection or tap **Switch** to return to a saved connection and its last selected site. Tap a connection to edit it. Saving an edit requires another test and starts a fresh site list for that connection.
+- **Switch site** lists sites across saved connections. Selecting a site also activates its connection. Use **Refresh sites** after adding a site or changing permissions in Rybbit. If a server is unreachable, its saved list stays available.
+- To remove a connection, swipe left on its row and confirm **Remove**. In the web preview, use the remove button. Other connections keep their sites. Removing a connection leaves the server’s sites, analytics, and API key intact. See [what stays on the device](docs/PRIVACY.md#removing-access).
 
 ### AI reports
 
@@ -72,13 +82,15 @@ To delete a provider's saved configuration, open its page, tap **Remove … Sett
 - **Ollama Cloud** uses the native app, `https://ollama.com`, and an Ollama API key. The connection test checks the key before loading models. Cloud generation uses your account's usage credits. If a report shows HTTP 402, check [Ollama usage settings](https://ollama.com/settings).
 - **Custom** supports OpenAI-compatible chat completions. Enter the API base URL with any required path prefix (such as `https://ai.example.com/v1`), or enter the full `/chat/completions` URL. Enter the exact model ID. If the endpoint requires an API key, use HTTPS and paste the key by itself. **Test Connection** sends a short chat request using the chosen model and may use provider credits. Browser previews require CORS support from the endpoint.
 
-In **Dashboard**, tap **Generate report** below the metrics. Reports use the seven complete calendar days ending yesterday in the analytics timezone. MyRabbit sends the active provider aggregates and available evidence about peak traffic, referrers, pages, technology, and countries or regions. The report leads with the main finding and gives a follow-up check when the evidence supports one.
+In **Dashboard**, tap **Generate report** below the metrics. Reports use the seven complete calendar days ending yesterday in the analytics timezone, regardless of the Dashboard date range. MyRabbit applies active traffic filters to both comparison periods and sends the provider aggregate metrics and available evidence about peak traffic, referrers, pages, technology, and countries or regions. The report leads with the main finding and gives a follow-up check when the evidence supports one.
 
 New reports follow the app language selected in **Settings → Language**. Traditional Chinese text in a Simplified Chinese report is converted on the device. Existing historical reports keep their saved language.
 
 Tap the model name beside the report button to see its provider and where the aggregate data is sent in a floating tip. Tap outside the tip to close it.
 
-Each site keeps its three most recent successful reports across dates, filters, and models. **Recent reports** appears below the AI Report card as soon as history is available. Tap a row to open the saved report on its own page without using a model. Custom-period report titles show the dates directly. Current and saved reports render Markdown formatting. iOS and Android persist the history in SQLite. Web keeps it for the current preview session. The latest report matching the current analysis period, filters, and model appears with its generation time. **Generate again** fetches fresh metrics for the report period and adds a report when generation succeeds.
+Each site keeps its three most recent successful reports per connection, across dates, filters, and models. Editing or removing a connection hides its previous reports. They may remain in [local storage](docs/PRIVACY.md#removing-access).
+
+**Recent reports** appears below the AI Report card as soon as history is available. Tap a row to open the saved report on its own page without using a model. Custom-period report titles show the dates directly. Current and saved reports render Markdown formatting. iOS and Android persist the history in SQLite. Web keeps it for the current preview session. The latest report matching the current analysis period, filters, and model appears with its generation time. **Generate again** fetches fresh metrics for the report period and adds a report when generation succeeds.
 
 For an existing local iOS build, run `npx expo prebuild --platform ios` and rebuild to apply the local network permission description.
 
@@ -95,7 +107,7 @@ Versions below match the dependency declarations in [package.json](package.json)
 | Icons | Lucide React Native `^1.41.0` · React Native SVG `15.15.4` |
 | Native UI | `@expo/ui` `~57.0.16` · Expo Glass Effect `~57.0.1` |
 | Motion | React Native Reanimated `4.5.1` · Gesture Handler `~2.32.0` |
-| Storage | Expo SecureStore `~57.0.3` · AsyncStorage `2.2.0` (non-sensitive preferences and metadata) |
+| Storage | Expo SecureStore `~57.0.3` (credentials) · Expo SQLite `~57.0.7` (native site catalogs and report history) · AsyncStorage `2.2.0` (preferences and connection metadata) |
 
 ## Development
 
@@ -123,6 +135,8 @@ npm run lint
 npm run export     # Bundle iOS, Android, and static web
 ```
 
+The Explore map ships with [precomputed SVG paths](src/features/explore/country-paths.ts). To regenerate them, run `npm run generate:map`. The [generator](scripts/generate-country-map.mjs) checks the SHA-256 digest of the pinned Natural Earth map units, projects them with d3-geo (Web Mercator), and simplifies shared borders with TopoJSON. For offline regeneration, pass the matching file with `npm run generate:map -- /path/to/ne_50m_admin_0_map_units.geojson`. Normal builds use the checked-in paths.
+
 Native builds are required to verify the final app icon and launch screen. For environment setup, Expo prebuild, Release builds, Metro, and Xcode troubleshooting, see the [development guide](docs/DEVELOPMENT.md).
 
 After changing the iOS supported-orientation configuration, run `npx expo prebuild --platform ios`, then rebuild with `npm run ios`. Native navigation enables rotation for metric details and restores the portrait policy when leaving.
@@ -139,7 +153,7 @@ Run `npx expo prebuild --platform ios --no-clean` after installing or updating t
 
 For signed device or EAS builds, enable App Groups and Keychain Sharing for the app identifier `im.jiaxin.myrabbit` and extension identifier `im.jiaxin.myrabbit.widgets`. The plugin configures their shared App Group `group.im.jiaxin.myrabbit.widgets` and Keychain group `$(AppIdentifierPrefix)im.jiaxin.myrabbit.widget-refresh`. Provisioning profiles must allow the configured groups. If you change the bundle identifier, use the plugin's derived identifiers.
 
-Open a Dashboard successfully after installing or updating the app, then long-press the iOS Home Screen, choose **Edit → Add Widget**, and select **MyRabbit**. All sizes show the current site's domain and favicon when available, with the update time and reporting period along the bottom. On iOS 17 and later, the refresh button requests new metrics on the Home Screen. The widget shows the last successful metrics while WidgetKit fetches the update. Tapping the rest of the widget opens the Dashboard. Changing sites or analytics timezone clears the old snapshot. Removing or replacing a connection clears widget data locally.
+Open a Dashboard successfully after installing or updating the app, then long-press the iOS Home Screen, choose **Edit → Add Widget**, and select **MyRabbit**. All sizes show the current site's domain and favicon when available, with the update time and reporting period along the bottom. On iOS 17 and later, the refresh button requests new metrics on the Home Screen. The widget shows the last successful metrics while WidgetKit fetches the update. Tapping the rest of the widget opens the Dashboard and clears active traffic filters. Changing the active connection, site, or analytics timezone invalidates the old snapshot.
 
 Select **Last 7 Days** in the app to show today and the preceding six calendar days in the widget, compared with the preceding seven days. The widget uses **Last 7 Days** for **Last 30 Days**, **This Month**, **This Year**, and **All Time**. A longer custom range shows its final seven days. The refresh button keeps the widget’s reporting period, and tapping the widget keeps the app’s date selection.
 

@@ -123,6 +123,11 @@ function withWidgetTarget(config, bundleIdentifier) {
     const configurationLists = project.pbxXCConfigurationList();
     const configurations = project.pbxXCBuildConfigurationSection();
     const appConfigList = configurationLists[appTarget.buildConfigurationList];
+    // The widget is already signed when the app embeds it. Stripping it would invalidate its signature.
+    for (const { value } of appConfigList.buildConfigurations) {
+      const configuration = configurations[value];
+      if (unquote(configuration.name) === 'Release') configuration.buildSettings.COPY_PHASE_STRIP = 'NO';
+    }
     const appSettings = configurations[appConfigList.buildConfigurations[0].value].buildSettings;
     const widgetConfigs = configurationLists[widgetTarget.buildConfigurationList].buildConfigurations;
     for (const { value } of widgetConfigs) {

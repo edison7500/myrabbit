@@ -32,6 +32,7 @@ const baseMocks = { 'react-native': native, 'react-native-safe-area-context': { 
   'expo-image': { Image: 'Image' },
   'expo/fetch': { fetch: (...args) => global.fetch(...args) },
   '@/components/settings-table': { SettingsTable: 'SettingsTable' },
+  './map-viewport': { MapViewport: 'MapViewport' },
   '@/storage/ai-report': { loadAiReportConfig: async () => null },
   './report-markdown': { ReportMarkdown: ({ text }) => React.createElement('Text', null, text) },
   'expo-router/react-navigation': { useHeaderHeight: () => 0 },

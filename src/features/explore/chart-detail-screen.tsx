@@ -2,24 +2,24 @@ import { useLanguage } from '@/stores/language';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
 import { Redirect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { analyticsQueryIdentity, type AnalyticsQueryContext } from '@/api/rybbit/analytics-context';
-import { getCompleteRanking, getExploreRanking, type getEventProperties, type RankingKind } from '@/api/rybbit/explore-charts';
+import { getExploreRanking, type getEventProperties } from '@/api/rybbit/explore-charts';
 import type { getTechnologyDetails } from '@/api/rybbit/technology-details';
 import { AnalyticsControls } from '@/components/analytics-controls';
 
 import { siteHeading } from '@/features/overview/overview-state';
 import { toggleAnalyticsFilter } from './analytics-filters';
 import { useSession } from '@/stores/session';
-import { ChartStatus, RankingBar, rankingSections, useTechnologyDisclosure, type RankingSection } from './explore-charts';
+import { ChartStatus, RankingBar, rankingLabel, rankingSections, useRankingView, useTechnologyDisclosure, type RankingSection, type RankingTab } from './explore-charts';
 import { useEventDisclosure } from './event-properties';
-import { useChartResource } from './use-chart-resource';
+import { CountryMap } from './country-map';
+import { MapViewport } from './map-viewport';
 
 type Props = {
   section: RankingSection;
-  kind?: RankingKind;
+  kind?: RankingTab;
   loadRanking?: typeof getExploreRanking;
   loadEventProperties?: typeof getEventProperties;
   loadTechnologyDetails?: typeof getTechnologyDetails;
@@ -40,39 +40,36 @@ function DetailControls() {
 }
 
 function RankingDetail({ context, section, initialKind, load, loadEventProperties, loadTechnologyDetails }: {
-  context: AnalyticsQueryContext; section: RankingSection; initialKind?: RankingKind; load: typeof getExploreRanking;
+  context: AnalyticsQueryContext; section: RankingSection; initialKind?: RankingTab; load: typeof getExploreRanking;
   loadEventProperties?: typeof getEventProperties; loadTechnologyDetails?: typeof getTechnologyDetails;
 }) {
   const { selectFilters } = useSession();
   const { scheme } = useTheme();
   const styles = themedStyles[scheme];
   const { language, text } = useLanguage();
-  const { title, titleZh, choices, eventCounts } = rankingSections[section];
-  const [kind, setKind] = useState(choices.find(choice => choice.value === initialKind)?.value ?? choices[0].value);
+  const { title, titleZh, eventCounts } = rankingSections[section];
+  const { activeTab, setTab, choices, selected, kind, resource } = useRankingView(section, context, load, true, initialKind);
   const eventDisclosure = useEventDisclosure(context, loadEventProperties);
   const technologyDisclosure = useTechnologyDisclosure(context, loadTechnologyDetails);
-  const resourceKey = useMemo(() => ({ context, kind }), [context, kind]);
-  const loader = useCallback((signal: AbortSignal) => getCompleteRanking(context, kind, signal, load), [context, kind, load]);
-  const resource = useChartResource(loader, resourceKey);
   const items = resource.data?.items ?? [];
   const maximum = items.reduce((max, item) => Math.max(max, item.count), 1);
-  const selected = choices.find(choice => choice.value === kind)!;
-  const selectedLabel = text(selected.label, selected.labelZh);
+  const selectedLabel = activeTab === 'map' ? text('Countries', '国家或地区') : text(selected.label, selected.labelZh);
   const header = <View style={styles.header}>
     <DetailControls />
-    <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+    <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} contentContainerStyle={section === 'locations' ? styles.locationTabs : styles.tabs}>
       {choices.map(choice => <Pressable key={choice.value} accessibilityRole="tab" accessibilityLabel={text(`${title}: ${choice.label}`, `${titleZh}：${choice.labelZh}`)}
-        accessibilityState={{ selected: choice.value === kind }} aria-selected={choice.value === kind}
+        accessibilityState={{ selected: choice.value === activeTab }} aria-selected={choice.value === activeTab}
         onPress={() => {
-          if (choice.value !== kind) {
+          if (choice.value !== activeTab) {
             eventDisclosure.close();
             technologyDisclosure.close();
           }
-          setKind(choice.value);
-        }} style={[styles.tab, choice.value === kind && styles.selectedTab]}>
-        <Text style={[styles.tabText, choice.value === kind && styles.selectedTabText]}>{text(choice.label, choice.labelZh)}</Text>
+          setTab(choice.value);
+        }} style={[styles.tab, choice.value === activeTab && styles.selectedTab]}>
+        <Text style={[styles.tabText, choice.value === activeTab && styles.selectedTabText]}>{text(choice.label, choice.labelZh)}</Text>
       </Pressable>)}
     </ScrollView>
+    {activeTab === 'map' && items.length ? <CountryMap items={items} label={rankingLabel} viewport={MapViewport} /> : null}
     <View style={styles.columns}><Text style={styles.secondary}>{selectedLabel}</Text><Text style={styles.secondary}>{eventCounts ? text('Count', '次数') : text('Sessions', '会话数')}</Text></View>
     <ChartStatus title={selectedLabel} loading={resource.loading} error={resource.error} empty={!items.length} onRetry={resource.reload} />
   </View>;
@@ -100,6 +97,7 @@ const themedStyles = createThemedStyles(colors => ({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { flexGrow: 1, width: '100%', maxWidth: 640, alignSelf: 'center', padding: 20, paddingBottom: 36 },
   header: { gap: 16, paddingBottom: 12 },
+  locationTabs: { gap: 12 },
   tabs: { gap: 20 }, tab: { minHeight: 44, justifyContent: 'center', borderBottomWidth: 2, borderColor: 'transparent' },
   selectedTab: { borderColor: colors.accent }, tabText: { color: colors.muted, fontSize: 14, fontWeight: '500' },
   selectedTabText: { color: colors.text, fontWeight: '600' },

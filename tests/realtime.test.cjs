@@ -50,6 +50,27 @@ test('sessions request uses the selected server and relative time independently 
   assert.equal(query.get('past_minutes_start'), '30'); assert.equal(query.get('past_minutes_end'), '0'); assert.equal(query.get('limit'), '100'); assert.equal(captured[2], signal);
   await assert.rejects(getRealtimeSessions('https://changed.test', '1', signal), /connection changed/);
 });
+test('live visitors use the five-minute site count and validate the response', async () => {
+  const config = { baseUrl: 'https://example.test', connectionId: 'current', apiKey: 'synthetic' };
+  const signal = new AbortController().signal;
+  let response = { count: 0 };
+  const load = createLoader({
+    '@/storage/connection': { loadConnection: async () => config },
+    './request': { request: async (...args) => {
+      assert.deepEqual(args, [config, '/sites/site%2F1/live-user-count?minutes=5', signal]);
+      return response;
+    } },
+  });
+  const { getLiveUserCount } = load('src/api/rybbit/realtime.ts');
+  const read = () => getLiveUserCount(config.baseUrl, 'site/1', signal, config.connectionId);
+  assert.equal(await read(), 0);
+  response = { count: 145 };
+  assert.equal(await read(), 145);
+  for (response of [null, {}, { count: '23' }, { count: -1 }, { count: 1.5 }, { count: Infinity }]) {
+    await assert.rejects(read(), /Unexpected live visitor count/);
+  }
+  await assert.rejects(getLiveUserCount(config.baseUrl, 'site/1', signal, 'other'), /connection changed/);
+});
 test('visitor formatting is stable, marks recent activity, and preserves unknown metrics', () => {
   const { visitorIdentity, sessionDuration, referrerLabel, sessionIsActive } = createLoader()('src/features/realtime/session-presentation.ts');
   assert.deepEqual(visitorIdentity('abc'), visitorIdentity('abc'));
@@ -62,6 +83,9 @@ test('table pushes visitor details, preserves stale results, cancels in backgrou
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let appChange; let signal; let fail = false; let calls = 0; let headerOptions = {}; let pending = null;
   let focused = true;
+  let reducedMotion = false;
+  let liveCount = 23;
+  let countSignal;
   const pushed = [];
   const navigation = { setOptions: options => { headerOptions = { ...headerOptions, ...options }; } };
   const native = Object.fromEntries(['Text', 'View', 'Pressable', 'RefreshControl', 'ActivityIndicator'].map(n => [n, n]));
@@ -73,7 +97,7 @@ test('table pushes visitor details, preserves stale results, cancels in backgrou
   const site = { id: '1', name: 'Test site' };
   const source = { serverUrl: 'https://example.test', connectionId: 'connection', siteId: site.id };
   const load = createLoader({ 'react-native': native, 'lucide-react-native': icons,
-    'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' }, useReducedMotion: () => false },
+    'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' }, useReducedMotion: () => reducedMotion },
     'expo-router': {
       useNavigation: path => { assert.equal(path, undefined); return navigation; },
       useRouter: () => ({ push: route => pushed.push({ route, seed: getRealtimeSessionSeed(source, route.params.sessionId) }) }),
@@ -81,7 +105,14 @@ test('table pushes visitor details, preserves stale results, cancels in backgrou
     },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0 }) },
     '@/stores/session': { useSession: () => ({ ...source, site, timeZone: 'UTC' }) },
-    '@/api/rybbit/realtime': { getRealtimeSessions: async () => [] },
+    '@/api/rybbit/realtime': {
+      getRealtimeSessions: async () => [],
+      getLiveUserCount: async (_, __, next) => {
+        countSignal = next;
+        if (liveCount === null) throw new Error('Unsupported endpoint');
+        return liveCount;
+      },
+    },
   });
   const Table = load('src/features/realtime/realtime-screen.tsx').RealtimeTable;
   const { getRealtimeSessionSeed } = load('src/features/realtime/realtime-visitor-source.ts');
@@ -101,6 +132,16 @@ test('table pushes visitor details, preserves stale results, cancels in backgrou
   t.after(async () => { await act(async () => tree.unmount()); });
   const text = node => Array.isArray(node) ? node.map(text).join('') : typeof node === 'string' ? node : node?.children?.map(text).join('') ?? '';
   const read = () => text(tree.toJSON());
+  assert.match(read(), /Test site23Last 30 minutes/);
+  assert.equal(countSignal, signal);
+  const badge = () => tree.root.findByProps({ accessibilityLabel: 'Active visitors in the last 5 minutes: 23' });
+  assert.equal(badge().props.accessible, true);
+  assert.equal(badge().parent.props.style.justifyContent, 'space-between');
+  assert.equal(badge().findAllByType('AnimatedView').length, 1);
+  reducedMotion = true;
+  await act(async () => tree.update(React.createElement(Table, { loadSessions: loader })));
+  assert.equal(badge().findAllByType('AnimatedView').length, 0);
+  assert.match(read(), /Test site23Last 30 minutes/);
   assert.equal(tree.root.findAllByProps({ accessibilityLabel: 'Refresh realtime visits' }).length, 0);
   assert.equal(headerOptions.headerRight().props.accessibilityLabel, 'Refresh realtime visits');
   assert.equal(headerOptions.headerRight().props.disabled, false);
@@ -126,14 +167,21 @@ test('table pushes visitor details, preserves stale results, cancels in backgrou
     assert.equal(getRealtimeSessionSeed({ ...source, siteId: 'other' }, params.sessionId), undefined);
   }
   assert.doesNotMatch(read(), /Visitor ID|legacy-session|visitor1/);
+  liveCount = null;
+  await act(async () => headerOptions.headerRight().props.onPress());
+  assert.match(read(), /Test siteLast 30 minutes/);
+  assert.match(read(), /3 recent sessions/);
+  assert.doesNotMatch(read(), /Showing the last successful update/);
   fail = true;
   await act(async () => headerOptions.headerRight().props.onPress());
   assert.match(read(), /Showing the last successful update/); assert.match(read(), /\/pricing/);
   await act(async () => appChange('background'));
   assert.equal(signal.aborted, true);
   fail = false;
+  liveCount = 0;
   await act(async () => appChange('active'));
-  assert.equal(calls, 3); assert.doesNotMatch(read(), /Server unavailable/);
+  assert.equal(calls, 4); assert.doesNotMatch(read(), /Server unavailable/);
+  assert.match(read(), /Test site0Last 30 minutes/);
   const refreshProps = () => tree.root.findByType('FlatList').props.refreshControl.props;
   let finish;
   for (const trigger of ['automatic', 'navbar', 'pull']) {
@@ -175,7 +223,7 @@ test('nested visitor details anchor to the Realtime list and reject invalid rout
   let tree;
   await act(async () => { tree = create(React.createElement(React.Fragment, null, React.createElement(Layout), React.createElement(Route))); });
   assert.equal(unstable_settings.anchor, 'index');
-  assert.deepEqual(tree.root.findAllByType('StackScreen').map(({ props }) => props.name), ['index', 'visitors/[visitorId]']);
+  assert.deepEqual(tree.root.findAllByType('StackScreen').map(({ props }) => props.name), ['index', 'visitors/[visitorId]', 'sessions/[sessionId]']);
   assert.deepEqual(tree.root.findByType('VisitorDetails').props, { visitorId: 'visitor1', sessionId: 's1', sessionOnly: false });
 
   params = { visitorId: 's1', sessionId: 's1', sessionOnly: '1' };
@@ -183,6 +231,24 @@ test('nested visitor details anchor to the Realtime list and reject invalid rout
   assert.equal(tree.root.findByType('VisitorDetails').props.sessionOnly, true);
 
   for (params of [{}, { visitorId: ['a', 'b'] }, { visitorId: 'a', sessionId: ['b', 'c'] }, { visitorId: 'a', sessionId: 'b', sessionOnly: '1' }]) {
+    await act(async () => tree.update(React.createElement(Route)));
+    assert.equal(tree.root.findByType('Redirect').props.href, '/(tabs)/realtime');
+  }
+  await act(async () => tree.unmount());
+});
+
+test('session detail route accepts one valid ID and rejects ambiguous or unsafe IDs', async () => {
+  let params = { sessionId: 's11' };
+  const load = createLoader({
+    'expo-router': { Redirect: 'Redirect', useLocalSearchParams: () => params },
+    '@/features/realtime/session-detail-screen': { __esModule: true, default: 'SessionDetails' },
+  });
+  const Route = load('src/app/(tabs)/realtime/sessions/[sessionId].tsx').default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Route)); });
+  assert.deepEqual(tree.root.findByType('SessionDetails').props, params);
+  for (const sessionId of [undefined, ' ', '.', '..', ['s1', 's2']]) {
+    params = { sessionId };
     await act(async () => tree.update(React.createElement(Route)));
     assert.equal(tree.root.findByType('Redirect').props.href, '/(tabs)/realtime');
   }

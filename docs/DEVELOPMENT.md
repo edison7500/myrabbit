@@ -23,29 +23,69 @@ npm start
 - `npm run android:release` — build/install a signed Android Release with embedded JavaScript (requires Android SDK and release signing environment variables; see [Android releases](ANDROID_RELEASE.md)).
 - `npm run android:apk:debug` / `android:apk:unsigned` / `android:apk:release` — build debug, unsigned packaging, or signed release APKs without Android Studio.
 - `npm run web` — browser preview.
+- `npm test` — run the focused test suite.
 - `npm run typecheck` — TypeScript checks.
 - `npm run lint` — ESLint checks.
 - `npm run export` — bundle iOS, Android and static web assets.
 
 Use an Expo Go version compatible with the installed Expo SDK, or a development build.
 
-## Connection Architecture
+## Connections and startup
 
-Configure your Cloud or self-hosted Server URL and API key, tap **Test Connection**, then **Save & Continue** after verification. Editing any connection field requires a new test. Failed tests leave the saved connection unchanged. Select an accessible site to open its Dashboard with six overview metrics from Rybbit. KPI cards show the change from the preceding equal-length period when a valid baseline is available; comparison failures leave current metrics visible without a change value. The Dashboard date selector mirrors Rybbit Web’s current presets, supports an inclusive custom range, and uses the device IANA timezone. Pull down to refresh the metrics for the selected range. Tap any of the six Dashboard metric cards to push its corresponding trend detail. Cards use metric-specific Lucide icons without disclosure chevrons. Each detail shows the selected metric’s actual bucket values, formats percentages, ratios and durations appropriately, and preserves the active site and date range; expand the chart to view it sideways without rotating the app UI. Both portrait and expanded metric views use a violet current-period line with a fading area fill. Today adds a muted gray solid Yesterday comparison at matching hours. Today always spans 00:00–24:00, even early in the day or when the server returns only a few buckets. Hourly values are plotted at the end of their interval: at 21:30 the 21:00–22:00 interval is dashed without fill, completed intervals remain solid with fill, and later hours stay empty. The interval boundary uses the selected analytics timezone; Yesterday retains its full-day comparison. Tap a metric or Traffic detail chart to inspect exact bucket values. Today readouts show the hourly interval and identify its in-progress bucket; future intervals cannot be selected. Screen readers can increment or decrement the selected bucket, and the web preview supports arrow keys. Chart inspection is static and the expanded chart opens without an added fade. Returning keeps the active site and date range. Tap the site name in the Dashboard header, or use **Switch site** in Settings, to choose another site.
+Use **Add connection** for the first Cloud or self-hosted server. For additional servers, open **Settings → Connection setup**. Each connection has an independent local ID, API key, site list and selected site. Two connections can use the same server URL.
 
-Connection setup and site selection share one Settings modal with an internal navigation stack. Without a saved connection, **Add a site** on the startup screen opens the connection form directly. A saved connection with no selected site loads its accessible sites and automatically opens the first site’s Dashboard. **Save & Continue** saves the verified connection, closes the entire modal and returns to the main page, which performs this discovery. The site list is only shown inside the Settings modal for switching or managing sites. An empty server shows a main-page empty state with refresh, **Add a site** and **Manage sites** actions; saving a connection does not create a server-side Rybbit site. No startup modal opens automatically. Editing the connection and going back use the inner stack. Closing the modal returns to the underlying app when a site is selected, or to the startup screen otherwise. Choosing a site closes the entire modal and opens its Dashboard. Connection setup shows the saved connection; tap it to edit, or use **Add +** below the connection list to open a blank connection form. MyRabbit currently saves one connection, so saving an added connection replaces the existing one after verification. On the Connection setup screen, swipe left on **Saved connection** to reveal **Remove**. Confirming removes only the API URL/key saved on this device (or in browser memory) and the local selected-site record. Rybbit sites and analytics data remain on the server, and the server-side API key is not revoked. Site rows only open Dashboards. Browser previews also provide a visible remove button. Local storage failures show an error and allow retry; no server deletion request is sent.
+1. **Test Connection** checks the current draft against Rybbit. Changing the draft invalidates the result. Failed tests leave saved profiles untouched.
+2. **Save & Continue** makes the verified connection active and returns to startup. Adding a connection keeps existing profiles. Editing replaces only the chosen profile and gives it a new ID.
+3. Startup restores the active connection and its selected site from local storage. Without a selection, it uses the first cached site or discovers sites on the first load. An empty result is cached too. Use **Refresh sites** after changing access in Rybbit.
+4. **Switch site** shows sites from all saved connections. Selecting a site activates its connection. **Switch** in Connection setup restores that connection’s previous selection. If a refresh fails, the app retains the previous catalog and reports the error for that connection.
 
-The site switcher, site list, Settings, referrer rankings, and iOS widgets use DuckDuckGo’s favicon service. The app passes the website hostname in the image URL and displays bundled artwork or a Lucide icon if the request fails. The iOS widget sync loads the image in the app and writes a small PNG to the shared cache. Native credentials are stored in SecureStore. Browser previews retain credentials only in memory, so refresh requires reconnecting. The selected site ID and non-sensitive display metadata are stored separately in AsyncStorage. Startup validates that saved site against the accessible site list and opens its Dashboard when it remains available; temporary server failures preserve the saved selection. Saving a new connection clears the selection. Explore contains the Visitors/Pageviews Traffic chart and the first five Referrers for the shared site and date range. Explore also includes Content (Pages, Titles, Entries, Exits, Hostnames), Technology (Browsers, Devices, Operating Systems, Screen Dimensions), Locations (Countries, Regions, Cities, Languages, Timezones), Events (Custom Events, Outbound, Buttons, Forms, Copies), and Weekly Trends. Every ranking section previews at most five rows. The right-side chevron opens a detail page with the selected category and all available rows, including every API page. Weekly Trends displays its full 24-hour heatmap directly in Explore, without a chevron or detail page. Explore section titles use muted gray Lucide icons (ChartSpline for Traffic) and stick below the navigation bar while scrolling, with the next section replacing the previous header. Explore’s navigation title is the site switcher, with the date picker on the right; custom dates open in a bottom sheet. Dashboard retains its in-page controls. Weekly Trends averages hourly buckets by weekday and hour in the selected timezone, with six metrics and tappable cells. Missing hourly metrics are shown as unavailable. All charts share the selected range and filters, refresh on pull, retry independently, and retain successful results when a refresh fails. Tap Explore’s Traffic heading or chart to open its Visitors/Pageviews detail. Tap the Referrers heading to open the full paginated list. Realtime displays the latest 100 sessions from the last 30 minutes in a responsive visitor table, with device, country, pageview/event counts, source, entry/latest pages, start time and duration. Tap a row to expand its details. It refreshes every 30 seconds while the tab is visible and the app is active; pull down or tap the refresh button on the right of the Realtime navigation bar to update manually. The navigation button has no background and its refresh icon rotates while loading (static when Reduce Motion is enabled); only an explicit pull-to-refresh gesture shows the native pull indicator. Automatic and navigation-button refreshes do not trigger the pull animation. Failed refreshes retain the last successful result. Green dots indicate activity within five minutes, not a guaranteed live connection. Rybbit’s timezone-less session timestamps are interpreted as UTC before displaying them in the selected analytics timezone. Anonymous visitor names are generated locally from the visitor ID and may differ from Rybbit Web. Country flags appear beside country codes; unknown locations retain a text fallback. Flags use Unicode country symbols, with rendering dependent on the platform. Application UI icons and visitor avatars continue to use Lucide.
+To remove a connection, swipe left on the native row or use the web remove button, then confirm. Removing the active connection leaves the others available for explicit selection. See [storage and cleanup](../src/storage/README.md) for what happens to credentials, site lists and report history.
 
-Requests go directly to Rybbit using Bearer authentication, without browser cookies. The key needs organization/site read access and analytics read access. Browser previews also require the server to allow cross-origin API requests.
+Rybbit requests use Bearer authentication and omit cookies. Browser previews require server CORS support and keep connections in memory only. Test with a key that can discover organizations and sites and read analytics. Event names and properties can require `events:read`.
+
+## Analytics screens
+
+Dashboard, Explore and their analytics details share the current connection, site, analytics timezone, date range and traffic filters. The date range survives restarts and connection changes. Switching connections or sites clears filters.
+
+| View | Date range and filters |
+| --- | --- |
+| Dashboard and Explore | Shared preset or inclusive custom dates with the active filters |
+| Realtime list | Latest 100 sessions in the past 30 minutes, independent of Dashboard filters |
+| Visitor profile | Starts on Today with its own filters. The activity calendar queries counts independently of the profile date range. |
+| AI report | Seven complete days ending yesterday, with the active filters applied to both comparison periods |
+| iOS widget | Unfiltered totals covering up to seven days. Opening the widget clears filters and keeps the app’s date range. |
+
+### Dashboard and metric trends
+
+Each of the six cards opens **Metric Trends** at the selected chart. A failed comparison leaves current metrics visible. Short landscape windows show one chart at a time. Taller windows show the scrollable list. The fullscreen button expands a chart within the current window.
+
+Today spans 00:00–24:00 in the analytics timezone. The current interval is dashed, future intervals stay empty and Yesterday provides a full-day comparison when available. Tap a metric or Traffic detail chart to inspect a bucket. Screen readers can increment or decrement the selection, and the web preview supports arrow keys.
+
+Reports are generated on demand using the active Ollama, OpenRouter or Custom provider. Opening a saved report reads local history. See [provider setup](../README.md#ai-reports) and [report inputs (简体中文)](ai-reports/README.md).
+
+### Explore
+
+- Open Traffic for Visitors and Pageviews. Under Referrers, switch between Referrers, Channels and the five UTM dimensions. The full list keeps the selected dimension and loads more pages on demand.
+- Tap a source or browser name to filter server queries. Selecting a different value replaces that dimension. Selecting it again removes it. Different dimensions combine.
+- Content, Technology, Locations and Events preview up to five rows. Open a section for the full ranking. Expand a browser or operating system for up to ten versions, or a custom event for property values and counts.
+- Weekly Trends shows a weekday-by-hour heatmap for six metrics. Each cell averages the available buckets for that weekday and hour. Missing values remain unavailable.
+
+The site switcher, site list, Settings, referrer rankings and iOS widget use [DuckDuckGo favicons](PRIVACY.md#network-access). The app fetches the widget image and shares a small PNG with the extension. Browser artwork is [bundled with the app](../assets/icons/browser-logos/README.md).
+
+### Realtime
+
+The list refreshes every 30 seconds while focused and active. Pull down or use the navigation bar button to refresh manually. Failed refreshes retain the last successful result. Green dots indicate activity within five minutes. Timezone-less session timestamps are treated as UTC.
+
+Tap a session to open its visitor profile. The profile shows available stats, acquisition, device details, Top Pages, Events, an activity calendar and journeys. Tap a calendar day to select that date within the profile. If the session has no visitor ID, the screen shows session details only.
 
 ## Project Structure
 
-- `src/app/`: Expo Router layouts and thin route files
-- `src/features/`: Connection setup, site selection and app sections
-- `src/api/rybbit/`: API client and response validation
-- `src/storage/`: Platform-specific credential storage
-- `src/stores/`: Connection restoration and current site metadata
+- `src/app/` contains Expo Router layouts and thin route files.
+- `src/features/` implements connection setup, site selection, analytics screens, Settings and widgets.
+- `src/api/rybbit/` handles Rybbit requests and runtime response validation.
+- `src/api/ai/` shares report logic across the Ollama, OpenRouter and Custom clients.
+- `src/storage/` manages credentials, site catalogs, preferences and report history.
+- `src/stores/` restores the session, language and appearance.
 
 See also the focused [API documentation](../src/api/rybbit/README.md), [storage documentation](../src/storage/README.md), and [session documentation](../src/stores/README.md).
 
@@ -55,7 +95,7 @@ See also the focused [API documentation](../src/api/rybbit/README.md), [storage 
 
 For an iPhone build that launches without Metro, run `npm run ios:release`. It uses Expo's device picker, builds Release with the JS bundle embedded, and does not start Metro. Debug builds require the development server (`npm start -- --metro-only`) to remain reachable from the phone. The local `with-ios-script-sandboxing` config plugin disables Xcode User Script Sandboxing for the app project so Metro can read project files and write the embedded Release JS bundle. After adding or changing this plugin, run `npx expo prebuild --platform ios --no-install` to apply it before building from Xcode.
 
-The initial release configuration uses app/package version `0.1.0`, iOS `buildNumber: "1"`, and Android `versionCode: 1`, following the [Expo SDK 57 app configuration](https://docs.expo.dev/versions/v57.0.0/config/app/). These values prepare the release; they do not indicate a published build. After changing native version or branding configuration, run `npx expo prebuild` for the target platform and rebuild to apply it to an existing generated project. Android Expo modules are configured to build from source. The release signing plugin produces unsigned release APKs unless all release signing variables are supplied; it does not reuse the template's debug key. See [Android build, signing and F-Droid preparation](ANDROID_RELEASE.md).
+The current source retains the initial release values of app/package version `0.1.0`, iOS `buildNumber: "1"`, and Android `versionCode: 1`, following the [Expo SDK 57 app configuration](https://docs.expo.dev/versions/v57.0.0/config/app/). See the [release record](RELEASE_STATUS.md) to identify the published APK and its source tag. After changing native version or branding configuration, run `npx expo prebuild` for the target platform and rebuild to apply it to an existing generated project. Android Expo modules are configured to build from source. The release signing plugin produces unsigned release APKs unless all release signing variables are supplied; it does not reuse the template's debug key. See [Android build, signing and F-Droid preparation](ANDROID_RELEASE.md).
 
 ## Troubleshooting
 
@@ -83,7 +123,7 @@ The blue floating gear in Expo Go is the development menu's **Tools button**, no
 
 ## UI Baseline and Branding
 
-The app icon, launch screen, and web favicon use [`assets/images/myrabbit-logo.png`](../assets/images/myrabbit-logo.png). The native launch screen keeps the centered rabbit logo visible while the saved appearance, connection and site restore, then opens the app. Native icon and launch-screen changes require rebuilding the app; Expo Go does not preview the final native branding. Verify launch branding with a Release build (`npx expo run:ios --configuration Release`), since development builds can show Expo loading UI.
+The app icon and web favicon use [myrabbit-logo.png](../assets/images/myrabbit-logo.png). The native launch screen uses [myrabbit-splash.png](../assets/images/myrabbit-splash.png). The native launch screen keeps the centered rabbit logo visible while the saved appearance, connection and site restore, then opens the app. Native icon and launch-screen changes require rebuilding the app; Expo Go does not preview the final native branding. Verify launch branding with a Release build (`npx expo run:ios --configuration Release`), since development builds can show Expo loading UI.
 
 Selected tab bar icons and labels use violet; inactive tabs use gray. Navigation, native pickers, sheets, keyboards, charts and the status bar follow the selected appearance.
 
@@ -91,11 +131,11 @@ Initial analytics, chart, realtime, referrer, and site-list loads show pulsing s
 
 In **Settings → Appearance → Theme**, choose **Auto**, **Light**, or **Dark**. Auto is the default and follows system appearance changes, including after returning from a fixed mode. Your choice is stored separately in AsyncStorage on native and web and restored before revealing the app. Changing appearance preserves the active site, date range, loaded data and chart inspection. Storage failures retain the active mode and show a retryable error in Settings; they do not affect credentials. Light uses pale gray backgrounds, white cards and a darker violet accent. Dark retains the Soft Dark `#212121` background, `#2C2C2E` opaque cards, subtly elevated gray controls, and restrained `#A78BFA` violet accent. The native launch screen follows the system until JavaScript restores a saved override; native appearance/launch configuration changes require rebuilding. Colors, spacing, typography, corner radii and layout dimensions live in `src/constants/theme.ts`; shared surfaces, metric cards and section headings live in `src/components/analytics-ui.tsx`. Dashboard metrics use a compact two-column grid with tabular numbers and explicit previous-period comparisons when available. At larger system text sizes, metrics and inline date controls stack vertically. The floating tab bar retains the existing iOS 26 navigation baseline and uses native Liquid Glass when supported. Reduce Transparency and unavailable glass APIs use an opaque fallback matching the active theme. UI icons use `lucide-react-native` with Expo-compatible `react-native-svg`; native hosting controls and Settings rows use `@expo/ui`. On iOS, Settings action rows size to their content and scroll with the page and privacy note. This design baseline does not change the minimum supported OS version.
 
-All four tabs share a persistent native navigation bar. Switching tabs updates only its title. On iOS, the bottom tabs use a floating glass surface when supported; Web uses a matching translucent surface, while Android keeps its standard bottom bar. Tab content stays clear of the floating bar and safe areas; standalone connection screens retain their own safe-area padding.
+On iOS, the bottom tabs use a floating glass surface when supported; Web uses a matching translucent surface, while Android keeps its standard bottom bar. Tab content stays clear of the floating bar and safe areas; standalone connection screens retain their own safe-area padding.
 
 ## Testing
 
-Run `npm test` for focused request, connection validation, storage-boundary and Dashboard tests, plus `npm run typecheck`, `npm run lint` and `npm run export` for project validation. Tests use synthetic credentials and mocked network/platform boundaries; they do not contact your server or access your real Keychain.
+Run `npm test` for focused tests covering connections, storage, analytics, AI reports and widgets, plus `npm run typecheck`, `npm run lint` and `npm run export` for project validation. Tests use synthetic credentials and mocked network/platform boundaries; they do not contact your server or access your real Keychain.
 
 Connection testing makes one authenticated `GET /api/organizations` request with a 10-second timeout. It distinguishes invalid URLs, network failures, timeouts, 401/403, unexpected payloads and server errors. Successful validation confirms this endpoint is accessible, not every analytics permission. Web networking may require server CORS configuration.
 

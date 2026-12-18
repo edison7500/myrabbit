@@ -2,6 +2,7 @@ import { buildAnalyticsContextQuery, isValidAnalyticsTimeZone, type AnalyticsFil
 import { getBreakdown } from './breakdown';
 import { getAnalyticsConnection } from './client';
 import { isValidCustomRange } from './date-range';
+import { parseRealtimeSessions } from './realtime';
 import { ConnectionError, request } from './request';
 import { normalizeSessionTimestamp } from './session-timestamp';
 
@@ -108,6 +109,23 @@ export async function getRealtimeVisitor(target: RealtimeVisitorTarget, context:
     if (error instanceof ConnectionError && error.status === 404) throw new RealtimeVisitorNotFoundError();
     throw error;
   }
+}
+
+export const visitorSessionPageSize = 10;
+
+export async function getRealtimeVisitorSessions(
+  target: RealtimeVisitorTarget, context: AnalyticsQueryContext, page: number, signal: AbortSignal,
+) {
+  if (!target.userId.trim() || !Number.isSafeInteger(page) || page < 1) throw invalid();
+  const config = await getAnalyticsConnection(target);
+  const query = buildAnalyticsContextQuery(context);
+  query.set('user_id', target.userId);
+  query.set('page', String(page));
+  query.set('limit', String(visitorSessionPageSize));
+  const sessions = parseRealtimeSessions(await request(config, `${sitePath(target)}/sessions?${query}`, signal));
+  // Older servers may ignore user_id. Never show another visitor's sessions.
+  if (sessions.some(row => (row.identified_user_id || row.user_id) !== target.userId)) throw invalid();
+  return sessions;
 }
 
 export async function getRealtimeVisitorActivity(target: RealtimeVisitorTarget, timeZone: string, signal: AbortSignal, filters: readonly AnalyticsFilter[] = []): Promise<RealtimeVisitorActivity[]> {

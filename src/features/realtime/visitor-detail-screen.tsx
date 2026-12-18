@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect } from 'expo-router';
-import { Check, Clock, Copy, Rabbit } from 'lucide-react-native';
+import { Check, Clock, Copy, Laptop, Rabbit } from 'lucide-react-native';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { type ScrollView, Text, View } from 'react-native';
 import { isValidAnalyticsTimeZone, type AnalyticsFilter } from '@/api/rybbit/analytics-context';
@@ -8,7 +8,7 @@ import type { AnalyticsDateRange } from '@/api/rybbit/date-range';
 import type { RealtimeSession } from '@/api/rybbit/realtime';
 import {
   getRealtimeVisitor, getRealtimeVisitorActivity, getRealtimeVisitorEvents,
-  getRealtimeVisitorJourneys, getRealtimeVisitorTopPages,
+  getRealtimeVisitorJourneys, getRealtimeVisitorSessions, getRealtimeVisitorTopPages,
   RealtimeVisitorNotFoundError, type RealtimeVisitorTarget,
 } from '@/api/rybbit/realtime-visitor';
 import { Surface } from '@/components/analytics-ui';
@@ -24,7 +24,8 @@ import { useTheme } from '@/stores/theme';
 import { getRealtimeSessionSeed } from './realtime-visitor-source';
 import { sessionIsActive, visitorIdentity } from './session-presentation';
 import { VisitorAction, VisitorDateFilters } from './visitor-detail-controls';
-import { SessionFallback, VisitorActivity, VisitorJourneys, VisitorMetadata, VisitorRankings, VisitorStats } from './visitor-detail-sections';
+import { VisitorSection, VisitorActivity, VisitorJourneys, VisitorMetadata, VisitorRankings, VisitorStats } from './visitor-detail-sections';
+import { VisitorSessionRow, VisitorSessions } from './visitor-sessions';
 
 type RouteProps = { visitorId: string; sessionId?: string; sessionOnly?: boolean };
 
@@ -92,7 +93,13 @@ function VisitorDetail({ source, sessionId, sessionOnly, domain, timeZone }: {
   const activity = useChartResource(loadActivity);
   const rankings = useChartResource(loadRankings);
   const journeys = useChartResource(loadJourneys);
-  const refresh = () => { void profile.reload(); void rankings.reload(); void journeys.reload(); void activity.reload(); };
+  const sessionsY = useRef(0);
+  const [pagination, setPagination] = useState({ related, context, page: 1 });
+  const page = pagination.related === related && pagination.context === context ? pagination.page : 1;
+  const loadSessions = useCallback((signal: AbortSignal) => sessionOnly ? Promise.resolve(null) :
+    getRealtimeVisitorSessions(related, context, page, signal), [sessionOnly, related, context, page]);
+  const sessions = useChartResource(loadSessions);
+  const refresh = () => { void sessions.reload(); void profile.reload(); void rankings.reload(); void journeys.reload(); void activity.reload(); };
 
   const identity = visitorIdentity(session?.user_id || userId, colors, language);
   const nameTrait = data?.traits?.name;
@@ -154,8 +161,12 @@ function VisitorDetail({ source, sessionId, sessionOnly, domain, timeZone }: {
         : !sessionOnly && !data ? <EmptyState message={text('Visitor details are unavailable for this range.', '此时段暂无访客详情。')} /> : null}
     {sessionOnly && !session ? <EmptyState message={text('Return to Realtime to reopen this session.', '返回实时页面后可重新打开此会话。')} /> : null}
     {data || sessionFallback ? <>
-      {sessionFallback ? <SessionFallback session={sessionFallback} /> : null}
-      <VisitorStats profile={data} session={sessionFallback} now={now} timeZone={timeZone} />
+      {sessionFallback ? <VisitorSection title={text('Realtime session', '实时会话')} icon={Laptop}>
+        <VisitorSessionRow session={sessionFallback} timeZone={timeZone} />
+        <Text selectable style={styles.secondary}>{text('Session ID', '会话 ID')} · {sessionFallback.session_id}</Text>
+      </VisitorSection> : null}
+      <VisitorStats profile={data} session={sessionFallback} now={now} timeZone={timeZone}
+        onSessionsPress={sessionOnly ? undefined : () => scroll.current?.scrollTo({ y: sessionsY.current, animated: true })} />
     </> : null}
     {!sessionOnly ? <VisitorRankings tab={tab} onTabChange={setTab} resource={rankings} domain={domain} /> : null}
     {data || sessionFallback ? <VisitorMetadata profile={data} session={sessionFallback} /> : null}
@@ -165,6 +176,10 @@ function VisitorDetail({ source, sessionId, sessionOnly, domain, timeZone }: {
         scroll.current?.scrollTo({ y: 0, animated: false });
       }} />
       <VisitorJourneys resource={journeys} steps={steps} onStepsChange={setSteps} />
+      <View onLayout={event => { sessionsY.current = event.nativeEvent.layout.y; }}>
+        <VisitorSessions resource={sessions} total={data?.sessions} timeZone={timeZone} page={page}
+          onChange={page => setPagination({ related, context, page })} />
+      </View>
     </> : null}
 
   </Screen>;

@@ -55,6 +55,7 @@ export const lightColors: ThemeColors = {
 };
 
 export const palettes: Record<ThemeScheme, ThemeColors> = { light: lightColors, dark: darkColors };
+export const mapColors = { sessions: '#34D399', noData: '#8C8C8C' } as const;
 export function resolveColorScheme(preference: AppearancePreference, systemScheme: string | null | undefined): ThemeScheme {
   return preference === 'auto' ? systemScheme === 'dark' ? 'dark' : 'light' : preference;
 }

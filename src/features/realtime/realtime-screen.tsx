@@ -8,7 +8,7 @@ import { useCallback, useRef, useState } from 'react';
 import { AppState, FlatList, Pressable, RefreshControl, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
-import { getRealtimeSessions, type RealtimeSession } from '@/api/rybbit/realtime';
+import { getLiveUserCount, getRealtimeSessions, type RealtimeSession } from '@/api/rybbit/realtime';
 import { EmptyState, ErrorState, LoadingState } from '@/components/content-state';
 import { layout, radii } from '@/constants/theme';
 import { useSession } from '@/stores/session';
@@ -28,10 +28,12 @@ export function RealtimeTable({ loadSessions = getRealtimeSessions }: { loadSess
   const { connectionId, serverUrl, site, timeZone } = useSession();
   const navigation = useNavigation();
   const router = useRouter();
+  const reducedMotion = useReducedMotion();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const wide = width - insets.left - insets.right >= 1000;
   const [rows, setRows] = useState<RealtimeSession[] | null>(null);
+  const [liveCount, setLiveCount] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [pullRefreshing, setPullRefreshing] = useState(false);
@@ -51,6 +53,12 @@ export function RealtimeTable({ loadSessions = getRealtimeSessions }: { loadSess
       setBusy(true);
       setPullRefreshing(pull);
       setNow(Date.now());
+      // Older servers may lack the count endpoint. Keep the session list independent.
+      void getLiveUserCount(serverUrl!, site!.id, next.signal, connectionId)
+        .catch(() => null)
+        .then(count => {
+          if (active && !next.signal.aborted) setLiveCount(count);
+        });
       try {
         const result = await loadSessions(serverUrl!, site!.id, next.signal, connectionId);
         if (active && !next.signal.aborted) { setRows(result); setError(''); setUpdated(Date.now()); }
@@ -104,11 +112,23 @@ export function RealtimeTable({ loadSessions = getRealtimeSessions }: { loadSess
       contentContainerStyle={[styles.content, { paddingBottom: process.env.EXPO_OS === 'web' ? 110 + insets.bottom : 24 }]}
       refreshControl={<RefreshControl refreshing={pullRefreshing} onRefresh={() => refresh.current(true)} tintColor={colors.accent} />}
       ListHeaderComponent={<View style={styles.header}>
-        <View style={styles.headingRow}>
-          <View style={{ flex: 1, gap: 6 }}>
+        <View style={{ gap: 6 }}>
+          <View style={styles.siteRow}>
             <Text selectable numberOfLines={1} style={styles.site}>{site?.name || site?.domain}</Text>
-            <Text style={styles.secondary}>{text('Last 30 minutes · Latest 100 sessions', '最近 30 分钟 · 最新 100 次会话')}</Text>
+            {liveCount !== null ? <View style={styles.live} accessible
+              accessibilityLabel={text(`Active visitors in the last 5 minutes: ${liveCount}`, `最近 5 分钟活跃访客 ${liveCount} 人`)}>
+              <View style={styles.liveDot}>
+                {!reducedMotion && <Animated.View accessible={false} style={[styles.liveHalo, {
+                  animationName: livePulse,
+                  animationDuration: 1800,
+                  animationIterationCount: 'infinite',
+                  animationTimingFunction: 'linear',
+                }]} />}
+              </View>
+              <Text style={styles.liveCount}>{liveCount.toLocaleString()}</Text>
+            </View> : null}
           </View>
+          <Text style={styles.secondary}>{text('Last 30 minutes · Latest 100 sessions', '最近 30 分钟 · 最新 100 次会话')}</Text>
         </View>
         <View style={styles.headingRow}>
           <Text style={styles.count}>{rows === null ? text('Recent visits', '近期访问') : text(`${rows.length}${rows.length === 100 ? '+' : ''} recent sessions`, `近期会话 ${rows.length}${rows.length === 100 ? '+' : ''} 次`)}</Text>
@@ -124,6 +144,11 @@ export function RealtimeTable({ loadSessions = getRealtimeSessions }: { loadSess
     />
   </SafeAreaView>;
 }
+
+const livePulse = {
+  from: { opacity: 0.45, transform: [{ scale: 1 }] },
+  to: { opacity: 0, transform: [{ scale: 2.4 }] },
+} as const;
 
 const refreshRotation = {
   from: { transform: [{ rotate: '0deg' }] },
@@ -200,7 +225,12 @@ const themedStyles = createThemedStyles(colors => ({
   content: { padding: layout.screenPadding, width: '100%', maxWidth: 1600, alignSelf: 'center' },
   header: { gap: 20, paddingBottom: 20, paddingTop: 6 },
   headingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  site: { color: colors.text, fontSize: 22, fontWeight: '700', letterSpacing: -0.4 },
+  siteRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  site: { flexShrink: 1, minWidth: 0, color: colors.text, fontSize: 22, fontWeight: '700', letterSpacing: -0.4 },
+  live: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
+  liveDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.positive },
+  liveHalo: { position: 'absolute', inset: 0, borderRadius: 5, borderWidth: 1.5, borderColor: colors.positive },
+  liveCount: { color: colors.text, fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
   secondary: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   refresh: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   count: { color: colors.text, fontSize: 15, fontWeight: '600' },

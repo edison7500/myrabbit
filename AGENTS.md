@@ -16,13 +16,13 @@ MyRabbit is a lightweight mobile client for Rybbit with first-class support for 
 ## Project structure
 
 - `src/app/`: Expo Router layouts and thin route files. Keep feature implementation outside the route directory.
-- `src/features/`: Connection setup, site selection, Overview, Realtime, Explore, and Settings.
+- `src/features/`: Connection setup, site selection, Dashboard, metric details, Realtime, Explore, Settings and widgets.
 - `src/components/`: Shared screen and UI components.
 - `src/constants/theme.ts`: Shared visual tokens.
 - `src/api/rybbit/`: Rybbit requests, API types, and runtime response validation.
 - `src/storage/`: Connection configuration and platform-specific persistence.
 - `src/stores/session.tsx`: Startup restoration, connection status, and selected site metadata.
-- `src/types/instance.ts`: Future instance metadata and active-instance types.
+- `src/storage/connection-config.ts` defines the runtime connection profiles. `src/types/instance.ts` contains separate metadata types.
 - Use the `@/` alias for imports from `src/`.
 
 ## UI style
@@ -41,11 +41,11 @@ MyRabbit is a lightweight mobile client for Rybbit with first-class support for 
 
 ## Current behavior
 
-- Connection setup supports Cloud and custom self-hosted server URLs with an API key.
-- Native storage saves the connection in SecureStore. Web previews keep it in memory only and require reconnecting after refresh.
-- Startup restores the native connection before routing to site selection. The selected site is session-only; saving a connection clears it.
-- Dashboard routes require a connection and selected site. Overview requests today's analytics; Realtime and Explore remain placeholders.
-- The runtime currently uses one saved connection. The instance types are preparation for future multi-instance support, not a completed implementation.
+- Multiple Cloud and self-hosted connections are supported. Adding or editing a connection requires a successful test of the current draft.
+- Native builds store a separate credential per connection in SecureStore, connection profiles in AsyncStorage, and site catalogs and selections in SQLite. Web previews keep connections and sites in memory only.
+- Startup restores the active connection and selected site before opening Dashboard. Without a selection it checks the cached catalog or discovers sites. The main tabs require a connection and a selected site.
+- Dashboard and Explore share a saved date range and temporary traffic filters. Realtime has a separate 30-minute session list and visitor profiles.
+- Optional AI reports use the seven complete days ending yesterday. iOS widgets show unfiltered metrics for up to seven days. See docs/PRIVACY.md for data sent to AI providers and the favicon service.
 - Check current code before making changes; do not assume every acceptance criterion from the original issue is implemented.
 
 ## Authentication and data boundaries
@@ -55,9 +55,9 @@ MyRabbit is a lightweight mobile client for Rybbit with first-class support for 
 - Keep API keys out of shared application state, route parameters, normal local storage, logs, analytics, and error reports. Transient input and request memory are necessary; native credential persistence belongs in SecureStore.
 - Preserve the web memory-only credential behavior. Do not silently substitute browser localStorage for SecureStore.
 - Support configurable server URLs. Keep URL normalization centralized and do not disable TLS verification to accommodate self-hosted installations.
-- When implementing multiple instances, store only non-sensitive metadata and credential references in ordinary storage, with an independent secure credential per instance.
+- For saved connections, store only non-sensitive metadata and credential references in ordinary storage, with an independent secure credential per instance.
 
-Removing a connection means deleting only its locally saved API URL, API key, and site selection. Never delete Rybbit server sites or analytics data when removing a connection.
+Connection removal is local to the chosen profile, credential, site catalog and selection. It does not purge AI report history. Never delete Rybbit server sites or analytics data when removing a connection.
 
 ## API and navigation changes
 

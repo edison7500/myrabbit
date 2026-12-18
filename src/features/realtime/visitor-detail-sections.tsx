@@ -1,9 +1,9 @@
 import { Host, Slider } from '@expo/ui';
 import {
-  CalendarCheck, CalendarDays, Clock, ExternalLink, Eye, Files, Globe, Laptop,
+  CalendarCheck, CalendarDays, ChevronDown, Clock, ExternalLink, Eye, Files, Globe,
   Link2, MapPin, MousePointerClick, Route, type LucideIcon,
 } from 'lucide-react-native';
-import { type PropsWithChildren } from 'react';
+import { type PropsWithChildren, type ReactNode } from 'react';
 import { Linking, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import type { RealtimeSession } from '@/api/rybbit/realtime';
 import type { RealtimeVisitor } from '@/api/rybbit/realtime-visitor';
@@ -17,21 +17,23 @@ import { useTheme } from '@/stores/theme';
 import { referrerLabel, sessionDuration } from './session-presentation';
 import { activityWeeks, relativeVisitTime, trackedPageUrl } from './visitor-detail-presentation';
 
-export function VisitorSection({ title, icon: Icon, children }: PropsWithChildren<{ title: string; icon: LucideIcon }>) {
+export function VisitorSection({ title, icon: Icon, children, accessory }: PropsWithChildren<{ title: string; icon: LucideIcon; accessory?: ReactNode }>) {
   const { colors, scheme } = useTheme();
   const styles = themedStyles[scheme];
   return <Surface style={styles.panel}>
     <View style={styles.sectionHeader}>
       <Icon size={19} strokeWidth={1.8} color={colors.accent} accessible={false} />
       <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
+      {accessory}
     </View>
     {children}
   </Surface>;
 }
 
-export function VisitorStats({ profile, session, now, timeZone }: {
+export function VisitorStats({ profile, session, now, timeZone, onSessionsPress }: {
   profile?: RealtimeVisitor | null;
   session?: RealtimeSession;
+  onSessionsPress?: () => void;
   now: number;
   timeZone: string;
 }) {
@@ -46,7 +48,7 @@ export function VisitorStats({ profile, session, now, timeZone }: {
     dateStyle: 'medium', timeStyle: 'short', timeZone,
   }) : '—';
   const metrics = [
-    { label: text('Sessions', '会话数'), icon: Files, value: format(profile?.sessions ?? (session ? 1 : null)) },
+    { label: text('Sessions', '会话数'), icon: Files, open: onSessionsPress, value: format(profile?.sessions ?? (session ? 1 : null)) },
     { label: text('Pageviews', '浏览量'), icon: Eye, value: format(profile?.pageviews ?? session?.pageviews), color: colors.accent },
     { label: text('Events', '事件数'), icon: MousePointerClick, value: format(profile?.events ?? session?.events), color: colors.warning },
     { label: text('Avg. duration', '平均时长'), icon: Clock, value: sessionDuration(profile?.duration ?? session?.session_duration ?? null, language) },
@@ -54,18 +56,26 @@ export function VisitorStats({ profile, session, now, timeZone }: {
     { label: text('Last seen', '最近访问'), icon: CalendarCheck, value: relativeVisitTime(last, now, language), detail: dateLabel(last) },
   ];
   return <View style={styles.stats}>
-    {metrics.map(({ label, icon: Icon, value, color, detail }) => <View key={label} style={[styles.stat, fontScale > 1.45 && styles.fullWidth]}>
-      <View style={styles.statLabel}>
-        <Icon size={16} strokeWidth={1.8} color={color ?? colors.muted} accessible={false} />
-        <Text style={styles.caption}>{label}</Text>
-      </View>
-      <Text selectable style={styles.statValue}>{value}</Text>
-      {detail && detail !== '—' ? <Text selectable style={styles.caption}>{detail}</Text> : null}
-    </View>)}
+    {metrics.map(({ label, icon: Icon, value, color, detail, open }) => {
+      const style = [styles.stat, fontScale > 1.45 && styles.fullWidth];
+      const content = <>
+        <View style={styles.statLabel}>
+          <Icon size={16} strokeWidth={1.8} color={color ?? colors.muted} accessible={false} />
+          <Text style={styles.caption}>{label}</Text>
+          {open ? <ChevronDown size={16} color={colors.accent} accessible={false} style={{ marginLeft: 'auto' }} /> : null}
+        </View>
+        <Text selectable={!open} style={styles.statValue}>{value}</Text>
+        {detail && detail !== '—' ? <Text selectable style={styles.caption}>{detail}</Text> : null}
+      </>;
+      return open ? <Pressable key={label} accessibilityRole="button" onPress={open}
+        accessibilityLabel={text(`View sessions, ${value}`, `查看会话，${value}`)}
+        style={({ pressed }) => [style, pressed && { opacity: 0.6 }]}>{content}</Pressable>
+        : <View key={label} style={style}>{content}</View>;
+    })}
   </View>;
 }
 
-function Rows({ rows }: { rows: readonly (readonly [string, string | undefined])[] }) {
+export function Rows({ rows }: { rows: readonly (readonly [string, string | undefined])[] }) {
   const { scheme } = useTheme();
   const styles = themedStyles[scheme];
   return <View>
@@ -88,7 +98,8 @@ function displayCode(value: string, type: 'language' | 'region', locale: string)
 export function VisitorMetadata({ profile, session }: { profile?: RealtimeVisitor | null; session?: RealtimeSession }) {
   const { language, text } = useLanguage();
   const referrer = profile ? profile.first_referrer : session?.referrer;
-  const channel = profile?.first_channel || (referrer ? referrerLabel(referrer, language) : profile || session ? text('Direct', '直接访问') : '');
+  const channel = profile?.first_channel || session?.channel || (referrer ? referrerLabel(referrer, language) : profile || session ? text('Direct', '直接访问') : '');
+  const screen = profile ?? session;
   const country = profile?.country || session?.country || '';
   const device = profile?.device_type || session?.device_type;
   const deviceLabel = device === 'desktop' ? text('Desktop', '桌面设备') : device === 'mobile' ? text('Mobile', '手机') : device === 'tablet' ? text('Tablet', '平板电脑') : device;
@@ -109,17 +120,17 @@ export function VisitorMetadata({ profile, session }: { profile?: RealtimeVisito
     <VisitorSection title={text('Location & device', '位置与设备')} icon={MapPin}><Rows rows={[
       [text('Country', '国家或地区'), displayCode(country, 'region', language)],
       [text('Region', '区域'), [profile?.city || session?.city, profile?.region || session?.region].filter(Boolean).join(', ')],
-      [text('Language', '语言'), displayCode(profile?.language || '', 'language', language)],
+      [text('Language', '语言'), displayCode(screen?.language || '', 'language', language)],
       [text('Device', '设备'), deviceLabel],
-      [text('Browser', '浏览器'), version(profile?.browser || session?.browser, profile?.browser_version)],
-      [text('OS', '操作系统'), version(profile?.operating_system || session?.operating_system, profile?.operating_system_version)],
-      [text('Screen', '屏幕分辨率'), profile?.screen_width && profile.screen_height ? `${profile.screen_width} × ${profile.screen_height}` : undefined],
+      [text('Browser', '浏览器'), version(profile?.browser || session?.browser, screen?.browser_version)],
+      [text('OS', '操作系统'), version(profile?.operating_system || session?.operating_system, screen?.operating_system_version)],
+      [text('Screen', '屏幕分辨率'), screen?.screen_width && screen.screen_height ? `${screen.screen_width} × ${screen.screen_height}` : undefined],
     ]} /></VisitorSection>
   </>;
 }
 
 type Resource<T> = { data: T | null; loading: boolean; error: string; reload: () => unknown };
-function SectionStatus({ resource, empty }: { resource: Resource<unknown>; empty: string }) {
+export function SectionStatus({ resource, empty }: { resource: Resource<unknown>; empty: string }) {
   const { language, text } = useLanguage();
   const { scheme } = useTheme();
   const styles = themedStyles[scheme];
@@ -236,15 +247,6 @@ export function VisitorActivity({ resource, timeZone, onDateSelect }: {
           </Pressable>)}
       </View>
     </>}
-  </VisitorSection>;
-}
-
-export function SessionFallback({ session }: { session: RealtimeSession }) {
-  const { text } = useLanguage();
-  const { scheme } = useTheme();
-  const styles = themedStyles[scheme];
-  return <VisitorSection title={text('Realtime session', '实时会话')} icon={Laptop}>
-    <Text selectable style={styles.caption}>{text('Session ID', '会话 ID')} · {session.session_id}</Text>
   </VisitorSection>;
 }
 

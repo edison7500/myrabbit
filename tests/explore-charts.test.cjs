@@ -77,7 +77,23 @@ const routes = [];
 const mocks = {
   'react-native': native,
   'expo-image': { Image: 'Image' },
-  'react-native-svg': { SvgXml: 'SvgXml' },
+  'react-native-svg': { SvgXml: 'SvgXml', Svg: 'Svg', Path: 'Path', Circle: 'Circle', G: 'G' },
+  'react-native-reanimated': {
+    __esModule: true,
+    default: { View: 'AnimatedView', createAnimatedComponent: component => component },
+    useSharedValue: value => ({ get: () => value, set: next => { value = next; } }),
+    useAnimatedProps: read => read,
+    useAnimatedStyle: read => read,
+  },
+  'react-native-gesture-handler': {
+    GestureDetector: 'GestureDetector',
+    Gesture: { Manual: () => ({
+      onTouchesDown(fn) { this.down = fn; return this; },
+      onTouchesMove(fn) { this.move = fn; return this; },
+      onTouchesUp(fn) { this.up = fn; return this; },
+      onFinalize(fn) { this.finalize = fn; return this; },
+    }) },
+  },
   'expo-router': { useRouter: () => ({ push: route => routes.push(route) }), Redirect: 'Redirect' },
   'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
   '@/components/analytics-controls': { AnalyticsControls: props => React.createElement('AnalyticsControls', props) },
@@ -423,6 +439,176 @@ test('ranking bars preserve rounded API percentages including a zero first perce
   await act(async () => tree.update(React.createElement(RankingBar, { item: { value: '/', count: 1, percentage: 0 }, kind: 'pathname', maximum: 1, firstPercentage: 0, eventCounts: false })));
   assert.equal(width(), '0%');
   await act(async () => tree.unmount());
+});
+
+test('precomputed map paths and island markers fit the same Web Mercator viewport', () => {
+  const { countryPaths, countryMarkers, mapWidth, mapHeight } = createLoader()('src/features/explore/country-paths.ts');
+  for (const code of ['CN', 'US', 'GB', 'BR', 'DE', 'AU', 'ZA', 'JP']) assert.ok(countryPaths[code]);
+  for (const code of ['HK', 'MO', 'SG']) assert.ok(countryMarkers[code]);
+  function checkPoint(x, y) {
+    assert.ok(x >= 0 && x <= mapWidth && y >= 0 && y <= mapHeight, `Outside map at ${x},${y}`);
+  }
+  for (const point of Object.values(countryMarkers)) checkPoint(...point);
+  for (const outline of Object.values(countryPaths)) {
+    for (const ring of outline.split('Z').slice(0, -1)) {
+      assert.match(ring, /^M\d+ \d+l[-\d ]+$/);
+      const [startX, startY, ...offsets] = ring.match(/-?\d+/g).map(Number);
+      let x = startX, y = startY;
+      checkPoint(x, y);
+      for (let i = 0; i < offsets.length; i += 2) {
+        assert.ok(Math.abs(offsets[i]) < mapWidth / 2, 'unexpected line across the antimeridian');
+        x += offsets[i];
+        y += offsets[i + 1];
+        checkPoint(x, y);
+      }
+    }
+  }
+});
+
+test('Locations Map uses all country pages on demand, preserves filters and opens the map in details', async t => {
+  const load = createLoader(mocks);
+  const { ExploreCharts } = load('src/features/explore/explore-charts.tsx');
+  const Detail = load('src/features/explore/chart-detail-screen.tsx').default;
+  const calls = [];
+  const first = ['US', 'CA', 'DE', 'FR', 'JP', 'cn'].map((value, index) => ({ value, count: 12 - index, percentage: 20 - index }));
+  const loadRanking = async (query, kind, signal, page = 1) => {
+    calls.push({ query, kind, page });
+    if (kind !== 'country') return { items: [], totalCount: 0, nextPage: null };
+    return { items: page === 1 ? first : [first[5], { value: 'SG', count: 3, percentage: 5 }],
+      totalCount: 7, nextPage: page === 1 ? 2 : null };
+  };
+  let tree;
+  await act(async () => { tree = create(React.createElement(ExploreCharts, { context, loadRanking, loadWeekly: async () => [] })); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const countryPages = () => calls.filter(call => call.kind === 'country').map(call => call.page);
+  const tab = name => tree.root.findByProps({ accessibilityLabel: 'Locations: ' + name });
+  assert.deepEqual(countryPages(), [1]);
+  await act(async () => tab('Map').props.onPress());
+  assert.equal(tab('Map').props.accessibilityState.selected, true);
+  assert.deepEqual(countryPages(), [1, 2]);
+  assert.equal(tree.root.findAllByType('Svg').length, 1);
+  assert.equal(tree.root.findAllByType('GestureDetector').length, 0);
+  const region = name => tree.root.findByProps({ accessibilityLabel: name });
+  const china = region('China · 7 sessions · 15%');
+  const opacity = 0.05 + 0.75 * (7 / 12) ** 0.4;
+  assert.equal(region('United States · 12 sessions · 20%').props.fillOpacity, 0.8);
+  assert.equal(china.props.fillOpacity, opacity);
+  assert.equal(china.props.strokeOpacity, opacity);
+  const noData = tree.root.findAllByType('Path').find(node => !node.props.onPress);
+  assert.equal(noData.props.fillOpacity, 0.3);
+  assert.equal(noData.props.strokeOpacity, 0.5);
+  await act(async () => china.props.onPress());
+  assert.equal(china.props.fillOpacity, opacity + 0.2);
+  assert.match(text(tree.toJSON()), /China · 7 sessions · 15%/);
+  await act(async () => region('Singapore · 3 sessions · 5%').props.onPress());
+  assert.match(text(tree.toJSON()), /Singapore · 3 sessions · 5%/);
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'See all Locations' }).props.onPress());
+  assert.deepEqual(routes.at(-1).params, { section: 'locations', kind: 'map' });
+  await act(async () => tree.update(React.createElement(Detail, { ...routes.at(-1).params, loadRanking })));
+  assert.equal(tab('Map').props.accessibilityState.selected, true);
+  assert.equal(tree.root.findAllByType('Svg').length, 1);
+  assert.ok(region('Singapore, 3 sessions'));
+  assert.equal(tree.root.findAllByType('GestureDetector').length, 1);
+  await act(async () => tab('Countries').props.onPress());
+  assert.equal(tree.root.findAllByType('Svg').length, 0);
+  assert.deepEqual(countryPages(), [1, 2, 1, 2]);
+  assert.ok(calls.every(call => call.query === context && call.kind !== 'map'));
+});
+
+test('map gestures anchor the pinch, continue with one finger, clamp edges and release scrolling at 1x', async t => {
+  const load = createLoader(mocks);
+  const { MapViewport } = load('src/features/explore/map-viewport.tsx');
+  const { mapWidth, mapHeight } = load('src/features/explore/country-paths.ts');
+  let tree;
+  await act(async () => { tree = create(React.createElement(MapViewport)); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const detector = tree.root.findByType('GestureDetector');
+  detector.findByType('View').props.onLayout({ nativeEvent: { layout: { width: mapWidth / 10 } } });
+  const gesture = detector.props.gesture;
+  const actions = [];
+  const manager = { activate: () => actions.push('activate'), end: () => actions.push('end'), fail: () => actions.push('fail') };
+  const finger = (x, y, id = 1) => ({ x, y, id });
+  const event = (...allTouches) => ({ allTouches, numberOfTouches: allTouches.length });
+  const matrix = () => tree.root.findByType('G').props.animatedProps().matrix;
+  gesture.down(event(finger(50, 80)), manager);
+  gesture.move(event(finger(50, 95)), manager);
+  assert.deepEqual(actions, ['fail']);
+  gesture.finalize();
+  gesture.down(event(finger(50, 80), finger(150, 80, 2)), manager);
+  gesture.move(event(finger(10, 90), finger(210, 90, 2)), manager);
+  assert.deepEqual(matrix(), [2, 0, 0, 2, -900, -700]);
+  gesture.up({ ...event(finger(10, 90), finger(210, 90, 2)), changedTouches: [finger(10, 90)] }, manager);
+  gesture.move(event(finger(230, 80, 2)), manager);
+  assert.deepEqual(matrix(), [2, 0, 0, 2, -700, -800]);
+  gesture.move(event(finger(-200, -250, 2)), manager);
+  assert.deepEqual(matrix(), [2, 0, 0, 2, -mapWidth, -mapHeight]);
+  gesture.up({ ...event(finger(-200, -250, 2)), changedTouches: [finger(-200, -250, 2)] }, manager);
+  assert.deepEqual(actions, ['fail', 'activate', 'end']);
+  gesture.finalize();
+  gesture.down(event(finger(80, 90), finger(100, 90, 2)), manager);
+  gesture.move(event(finger(10, 90), finger(170, 90, 2)), manager);
+  assert.equal(matrix()[0], 6);
+  gesture.move(event(finger(80, 90), finger(100, 90, 2)), manager);
+  assert.deepEqual(matrix(), [1, 0, 0, 1, 0, 0]);
+});
+
+test('a transient timeout preserves a confirmed map while a missing country endpoint hides it', async t => {
+  const load = createLoader(mocks);
+  const { ConnectionError } = load('src/api/rybbit/request.ts');
+  const Detail = load('src/features/explore/chart-detail-screen.tsx').default;
+  let error;
+  const loadRanking = async () => {
+    if (error) throw error;
+    return { items: [{ value: 'CA', count: 75 }], totalCount: 1, nextPage: null };
+  };
+  let tree;
+  await act(async () => { tree = create(React.createElement(Detail, { section: 'locations', kind: 'map', loadRanking })); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  error = new ConnectionError('timeout');
+  await act(async () => tree.root.findByType('FlatList').props.onRefresh());
+  assert.ok(tree.root.findByProps({ accessibilityLabel: 'Canada · 75 sessions' }));
+  assert.match(text(tree.toJSON()), /Showing the last successful update/);
+  error = new ConnectionError('unexpected', 404);
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Retry Countries' }).props.onPress());
+  assert.equal(tree.root.findAllByProps({ accessibilityLabel: 'Locations: Map' }).length, 0);
+  assert.equal(tree.root.findAllByType('Svg').length, 0);
+  assert.ok(tree.root.findByProps({ accessibilityLabel: 'Canada, 75 sessions' }));
+});
+
+test('Map stays hidden on incompatible servers and falls back to Countries when data becomes unusable', async t => {
+  const load = createLoader(mocks);
+  const { ExploreCharts } = load('src/features/explore/explore-charts.tsx');
+  const Detail = load('src/features/explore/chart-detail-screen.tsx').default;
+  const ref = React.createRef();
+  let items = null;
+  const loadRanking = async (_, kind) => {
+    if (kind !== 'country') return { items: [], totalCount: 0, nextPage: null };
+    if (!items) throw new Error('Country metric unsupported');
+    return { items, totalCount: items.length, nextPage: null };
+  };
+  let tree;
+  await act(async () => { tree = create(React.createElement(ExploreCharts, { context, loadRanking, loadWeekly: async () => [], ref })); });
+  t.after(async () => { await act(async () => tree.unmount()); });
+  const mapTabs = () => tree.root.findAllByProps({ accessibilityLabel: 'Locations: Map' });
+  assert.equal(mapTabs().length, 0);
+  assert.ok(tree.root.findByProps({ accessibilityLabel: 'Locations: Timezones' }));
+  items = [{ value: 'US', count: 4 }];
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Retry Countries' }).props.onPress());
+  await act(async () => mapTabs()[0].props.onPress());
+  assert.equal(tree.root.findAllByType('Svg').length, 1);
+  items = [{ value: 'ZZ', count: 42 }, { value: 'US', count: 0 }];
+  await act(async () => ref.current.refresh());
+  assert.equal(mapTabs().length, 0);
+  assert.equal(tree.root.findAllByType('Svg').length, 0);
+  assert.equal(tree.root.findByProps({ accessibilityLabel: 'Locations: Countries' }).props.accessibilityState.selected, true);
+  items = [];
+  await act(async () => tree.update(React.createElement(Detail, { section: 'locations', kind: 'map', loadRanking })));
+  assert.equal(mapTabs().length, 0);
+  assert.match(text(tree.toJSON()), /No countries data/);
+  items = null;
+  await act(async () => tree.root.findByType('FlatList').props.onRefresh());
+  assert.equal(mapTabs().length, 0);
+  assert.match(text(tree.toJSON()), /Country metric unsupported/);
 });
 
 test('ranking detail reads all pages, preserves raw order, retries and cancels stale categories', async t => {

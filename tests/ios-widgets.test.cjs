@@ -60,8 +60,8 @@ function fixture() {
       WIDGET_LIST: { buildConfigurations: [{ value: 'WIDGET_DEBUG' }, { value: 'WIDGET_RELEASE' }] },
     },
     XCBuildConfiguration: {
-      APP_DEBUG: { buildSettings: { ...appSettings } },
-      APP_RELEASE: { buildSettings: { ...appSettings } },
+      APP_DEBUG: { name: 'Debug', buildSettings: { ...appSettings } },
+      APP_RELEASE: { name: 'Release', buildSettings: { ...appSettings } },
       // Reproduce the previous collision with the app's MyRabbitWidgets pod.
       WIDGET_DEBUG: { buildSettings: { PRODUCT_MODULE_NAME: 'MyRabbitWidgets', IPHONEOS_DEPLOYMENT_TARGET: '17.6' } },
       WIDGET_RELEASE: { buildSettings: { PRODUCT_MODULE_NAME: 'MyRabbitWidgets', IPHONEOS_DEPLOYMENT_TARGET: '17.6' } },
@@ -175,9 +175,13 @@ test('adding widget capabilities preserves app deployment targets, signing setti
   assert.deepEqual(plain({
     debug: subject.objects.XCBuildConfiguration.APP_DEBUG.buildSettings,
     release: subject.objects.XCBuildConfiguration.APP_RELEASE.buildSettings,
-  }), originalAppSettings);
+  }), {
+    debug: originalAppSettings.debug,
+    release: { ...originalAppSettings.release, COPY_PHASE_STRIP: 'NO' },
+  });
   for (const name of ['WIDGET_DEBUG', 'WIDGET_RELEASE']) {
     const settings = subject.objects.XCBuildConfiguration[name].buildSettings;
+    assert.equal(settings.COPY_PHASE_STRIP, undefined);
     assert.equal(settings.IPHONEOS_DEPLOYMENT_TARGET, '17.6');
     assert.equal(settings.DEVELOPMENT_TEAM, 'WIDGETTEAM');
     assert.equal(settings.CODE_SIGN_ENTITLEMENTS, '"MyRabbitWidgets/MyRabbitWidgets.entitlements"');

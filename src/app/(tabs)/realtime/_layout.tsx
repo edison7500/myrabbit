@@ -9,5 +9,6 @@ export default function Layout() {
   return <TabStack title={text('Realtime', '实时')}>
     <Stack.Screen name="index" />
     <Stack.Screen name="visitors/[visitorId]" options={{ title: text('Visitor Details', '访客详情'), headerLargeTitleEnabled: false }} />
+    <Stack.Screen name="sessions/[sessionId]" options={{ title: text('Session Details', '会话详情'), headerLargeTitleEnabled: false }} />
   </TabStack>;
 }

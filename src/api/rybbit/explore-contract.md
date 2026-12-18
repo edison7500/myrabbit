@@ -1,6 +1,6 @@
-# Explore 首期维度契约
+# Explore 维度契约
 
-核对日期：2026-09-12。状态：已完成官方源码静态核对、共享查询上下文、首期 Breakdown 数据层，以及 Dashboard 的 Referrers 五行预览与完整列表；尚未进行完整的 Web 数值对照，其余首期维度界面也尚未实现。
+首期四个维度的官方源码核对日期为 2026-09-12。当前移动端已在 Explore 实现 Referrers、Pages、Browsers 和 Countries 的预览与详情。与真实实例上 Rybbit Web 的完整数值和排序对照仍待验收。
 
 ## 1. 对齐基准与范围
 
@@ -62,13 +62,13 @@
 
 上例仅说明结构，非实测数据。`totalCount` 是当前查询的维度行总数，不是总 Sessions。`getMetric` 即使省略 `page` 仍返回该结构。
 
-必需消费字段为 `value`、`count`、`percentage`、`totalCount`。运行时应验证对象层级、数组、有限数值及非负计数；不能缺字段就填 0。首期四维度按预期接受字符串 value；异常类型应作为不兼容/异常响应处理，不能任意强转并改变原始键。
+必需消费字段为 `value`、`count`、`percentage`、`totalCount`。运行时应验证对象层级、数组、有限数值及非负计数；不能缺字段就填 0。`value` 默认要求字符串，只有下文列出的维度接受数值。
 
 额外字段可能包括 `hostname`、`pageviews`、`pageviews_percentage`、`bounce_rate`、`time_on_page_seconds`。首期不依赖这些字段，也不允许用它们替代 count。尤其通用维度分支的 `pageviews` 实际为 SessionData 上的 `COUNT()`，该 CTE 每会话一行，不能据字段名宣称它是原始 pageview 总数。
 
-服务端数值转换器会尝试无损转换数值字符串，且并未把 `value` 排除在转换之外。正常四维度值是域名、路径、浏览器名和国家代码；对数值化的异常 value，后续兼容适配需要明确证据，不应作为通用猜测加入。
+服务端可能把纯数字标签转成数值。[移动端解析器](breakdown.ts) 仅对 `browser` 和 `utm_*` 维度将有限数值转回字符串，例如浏览器 `360`。已经是字符串的值保留原样，包括前导零。其他维度遇到数值标签时报告响应异常。
 
-Web 分页规则：累加返回页的原始行数，达到最后一页 `totalCount` 时停止；展示时按 value 去重，保留第一次出现的行和顺序。不要把去重后的数量用于该停止计算。服务端 data 和 totalCount 分别查询，offset 分页不是快照；活跃时间段会有数据移动。移动端应补充空页终止和显式重试，刷新重置分页。
+Web 分页规则：累加返回页的原始行数，达到最后一页 `totalCount` 时停止；展示时按 value 去重，保留第一次出现的行和顺序。不要把去重后的数量用于该停止计算。服务端 data 和 totalCount 分别查询，offset 分页不是快照；活跃时间段会有数据移动。移动端遇到空页时停止加载。引荐来源详情支持显式重试，刷新时重置分页。
 
 来源：[Metric hook][hook]、[通用查询 hook][query]、[响应端点][metric]、[分页执行器][pagination]、[数值转换][coercion]、[请求序列化][request]、[API 参数编码][api-utils]。
 
@@ -98,7 +98,7 @@ Web 分页规则：累加返回页的原始行数，达到最后一页 `totalCou
 - 保持首行作为整个已加载列表的缩放基准，不因滚动视口或页边界改变。特别覆盖首行 percentage 为 0 的高基数情况，不做除零。
 - Web 默认紧凑数字格式，悬停显示完整 count；百分比悬停显示一位小数。移动端可以适配交互，但必须可访问完整原始 count；条宽不是用户占比这一新指标。
 - Pages 可以适配长文本布局，但原始 pathname 必须保留用于键、可访问性和未来筛选。Browsers 的 `Chrome`、`Mobile Chrome` 等不合并。
-- Country 展示采用 `new Intl.DisplayNames(['en'], { type: 'region' })`，传入大写代码；原始 value 不改。不同运行时 ICU 名称可能有展示差异，先保留代码并在对照时记录，不能改变分组。
+- 标准 Web 使用英文国家名称。移动端按应用语言通过 `Intl.DisplayNames` 展示英文或简体中文名称，无法转换时保留原始代码。分组和排序沿用服务端结果。
 - 引荐来源、渠道、UTM 和浏览器的预览与完整榜单支持点击行切换 equals 筛选。不同维度可组合，同一维度替换，再次点击同一值取消。筛选使用行的原始值，并在 Dashboard、Explore 和详情共享。切换站点或连接时清空。
 - 浏览器和操作系统行展开时分别查询 `browser_version` 和 `operating_system_version`，保留当前日期、时区和筛选，并附加父行原始值的 equals 筛选。技术预览和完整榜单按 Rybbit 网页版的请求范围加载前 10 项，显示服务端提供的版本名称和会话数，以第一条版本数据缩放条形图。收起或离开分类时取消未完成的请求。
 
@@ -121,7 +121,7 @@ Web 分页规则：累加返回页的原始行数，达到最后一页 `totalCou
 1. 四个默认面板均为 Sessions，包括 Pages，删除“session count or whichever metric Web uses”这一不确定表述。
 2. Referrers 不自行添加 Direct；Countries 允许展示层代码到名称转换。
 3. 默认顺序为 count 降序、原始维度值升序；百分比和相对条按上述公式。
-4. 本提交标准 Titles tab 使用 `/metric?parameter=page_title`，并非 `/page-titles`。后者是另一接口；不能只因存在该 API 就替换 Web 实际端点。Titles 不属于首期交付。
+4. 本提交标准 Titles tab 使用 `/metric?parameter=page_title`，并非 `/page-titles`。后者是另一接口；不能只因存在该 API 就替换 Web 实际端点。移动端已在 Content 中实现 Titles。
 5. 引荐来源、渠道和 UTM 榜单用 `/metric` 查询当前选中的 `referrer`、`channel`、`utm_source`、`utm_medium`、`utm_campaign`、`utm_term` 或 `utm_content`。预览取前五行，详情打开当前维度并分页。查询保留当前日期、时区和筛选。点击行按该维度的原始值筛选。服务端有时将纯数字 UTM 值返回为数字，客户端转回字符串，并原样保留已经是字符串的值。[来源区源码](https://github.com/rybbit-io/rybbit/blob/333fd111385d265c6cc7784b97a0aa3aa3e39f45/client/src/app/%5Bsite%5D/main/components/sections/Referrers.tsx)
 
 源码推导的最小验收场景（不是已执行测试）：
@@ -139,7 +139,11 @@ Web 分页规则：累加返回页的原始行数，达到最后一页 `totalCou
 
 后续真实对照应选已经结束的固定历史范围，并记录：实例版本、标准/Lite 模式、site、时区、完整时间参数、filters、limit/page、原始响应以及 Web 行值和顺序。至少核对上述四维度，并补一组超过一页的数据。移动端页面能显示实例数据，但尚未按本契约记录完整的 Web 数值与顺序对照；这些运行时对照仍属于实现后的验收。
 
-共享上下文和 Breakdown 数据层现已分别落在 `analytics-context.ts` 与 `breakdown.ts`。Dashboard 展示 Referrers 前五行，独立详情保留完整计数、相对条形图、分页、刷新以及加载、空白和错误状态。Pages、Browsers、Countries 界面与完整的 Web 数值对照仍未完成。
+移动端通过 [共享查询上下文](analytics-context.ts) 和 [维度查询](breakdown.ts) 保持各页的站点、日期、时区和筛选一致。[引荐来源预览](../../features/explore/explore-screen.tsx) 请求前五行，[详情](../../features/referrers/referrers-screen.tsx) 每页请求 25 行，滚动到底时继续加载。Content、Technology 和 Locations 的维度查询每页最多请求 100 行，预览最多展示五行，详情加载所有可用页并按原始值去重。
+
+## 自定义事件属性
+
+在 Explore 或事件详情中展开自定义事件时，[事件查询](explore-charts.ts) 向 `/events/properties` 传入 `event_name`，沿用当前的日期、时区和筛选。每行包含属性名 `propertyKey`、属性值 `propertyValue` 和出现次数 `count`。[展示层](../../features/explore/event-properties.tsx) 按属性名分组，以该组的总次数计算各值占比。这里统计的是属性值出现次数，与维度榜单的 Sessions 口径不同。
 
 ## Content 扩展核对（2026-10-18）
 

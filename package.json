@@ -43,12 +43,17 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "d3-geo": "3.1.1",
     "eslint": "^9.39.0",
     "eslint-config-expo": "~57.0.0",
     "react-test-renderer": "^19.2.3",
+    "topojson-client": "3.1.0",
+    "topojson-server": "3.0.1",
+    "topojson-simplify": "3.0.3",
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "generate:map": "node scripts/generate-country-map.mjs",
     "start": "node scripts/start.cjs",
     "android": "expo run:android",
     "android:release": "node scripts/android-build.cjs release --install",
