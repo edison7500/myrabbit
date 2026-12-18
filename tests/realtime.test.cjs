@@ -223,7 +223,7 @@ test('nested visitor details anchor to the Realtime list and reject invalid rout
   let tree;
   await act(async () => { tree = create(React.createElement(React.Fragment, null, React.createElement(Layout), React.createElement(Route))); });
   assert.equal(unstable_settings.anchor, 'index');
-  assert.deepEqual(tree.root.findAllByType('StackScreen').map(({ props }) => props.name), ['index', 'visitors/[visitorId]', 'sessions/[sessionId]']);
+  assert.deepEqual(tree.root.findAllByType('StackScreen').map(({ props }) => props.name), ['index', 'visitors/[visitorId]', 'visitor-sessions', 'sessions/[sessionId]']);
   assert.deepEqual(tree.root.findByType('VisitorDetails').props, { visitorId: 'visitor1', sessionId: 's1', sessionOnly: false });
 
   params = { visitorId: 's1', sessionId: 's1', sessionOnly: '1' };
@@ -252,5 +252,67 @@ test('session detail route accepts one valid ID and rejects ambiguous or unsafe 
     await act(async () => tree.update(React.createElement(Route)));
     assert.equal(tree.root.findByType('Redirect').props.href, '/(tabs)/realtime');
   }
+  await act(async () => tree.unmount());
+});
+
+test('visitor session screen opens a sole match and keeps a one-row final page selectable', async () => {
+  const target = { serverUrl: 'https://example.test', siteId: '1', userId: 'visitor1' };
+  const context = { ...target, dateRange: { preset: 'yesterday' }, timeZone: 'UTC',
+    filters: [{ parameter: 'browser', value: ['Chrome'], type: 'equals' }] };
+  const query = { target, context, name: 'Example visitor', total: 11 };
+  let rows = Array.from({ length: 10 }, (_, i) => ({ session_id: String(i) }));
+  const load = createLoader({
+    'expo-router': { Redirect: 'Redirect' },
+    '@/components/screen': { Screen: 'Screen' },
+    './visitor-sessions': { VisitorSessions: 'VisitorSessions' },
+    '@/api/rybbit/realtime-visitor': {
+      getRealtimeVisitorSessions: async (visitor, scope, page) => {
+        assert.equal(visitor, target);
+        assert.equal(scope, context);
+        return page === 1 ? rows : [{ session_id: 'last' }];
+      },
+    },
+  });
+  const Page = load('src/features/realtime/visitor-sessions-screen.tsx').default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Page, { query })); });
+  const list = () => tree.root.findByType('VisitorSessions').props;
+  assert.equal(tree.root.findByType('Screen').props.description, 'Example visitor · Yesterday · Filtered');
+  assert.equal(list().resource.data.length, 10);
+  await act(async () => list().onChange(2));
+  assert.equal(list().resource.data[0].session_id, 'last');
+  assert.equal(list().page, 2);
+  rows = [];
+  await act(async () => list().onChange(1));
+  assert.deepEqual(list().resource.data, []);
+  rows = [{ session_id: 'filtered-session' }];
+  await act(async () => list().resource.reload());
+  assert.deepEqual(tree.root.findByType('Redirect').props.href, {
+    pathname: '/(tabs)/realtime/sessions/[sessionId]', params: { sessionId: 'filtered-session' },
+  });
+  await act(async () => tree.unmount());
+});
+
+test('visitor session history requires a matching site and connection in the active stack', async () => {
+  const target = { serverUrl: 'https://example.test', connectionId: 'active', siteId: '1', userId: 'visitor1' };
+  let query = null;
+  const load = createLoader({
+    'expo-router': { Redirect: 'Redirect' },
+    '@/stores/session': { useSession: () => ({ ...target, site: { id: '1' } }) },
+    '@/features/realtime/visitor-sessions-context': { useVisitorSessions: () => ({ query }) },
+    '@/features/realtime/visitor-sessions-screen': { __esModule: true, default: 'History' },
+  });
+  const Route = load('src/app/(tabs)/realtime/visitor-sessions.tsx').default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Route)); });
+  assert.equal(tree.root.findByType('Redirect').props.href, '/(tabs)/realtime');
+  for (const change of [{ connectionId: 'other' }, { siteId: 'other' }, { serverUrl: 'https://other.test' }]) {
+    query = { target: { ...target, ...change } };
+    await act(async () => tree.update(React.createElement(Route)));
+    assert.equal(tree.root.findByType('Redirect').props.href, '/(tabs)/realtime');
+  }
+  query = { target };
+  await act(async () => tree.update(React.createElement(Route)));
+  assert.equal(tree.root.findByType('History').props.query, query);
   await act(async () => tree.unmount());
 });

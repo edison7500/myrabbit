@@ -1,6 +1,6 @@
 import { Host, Slider } from '@expo/ui';
 import {
-  CalendarCheck, CalendarDays, ChevronDown, Clock, ExternalLink, Eye, Files, Globe,
+  CalendarCheck, CalendarDays, ChevronRight, Clock, ExternalLink, Eye, Files, Globe,
   Link2, MapPin, MousePointerClick, Route, type LucideIcon,
 } from 'lucide-react-native';
 import { type PropsWithChildren, type ReactNode } from 'react';
@@ -62,7 +62,7 @@ export function VisitorStats({ profile, session, now, timeZone, onSessionsPress 
         <View style={styles.statLabel}>
           <Icon size={16} strokeWidth={1.8} color={color ?? colors.muted} accessible={false} />
           <Text style={styles.caption}>{label}</Text>
-          {open ? <ChevronDown size={16} color={colors.accent} accessible={false} style={{ marginLeft: 'auto' }} /> : null}
+          {open ? <ChevronRight size={16} color={colors.accent} accessible={false} style={{ marginLeft: 'auto' }} /> : null}
         </View>
         <Text selectable={!open} style={styles.statValue}>{value}</Text>
         {detail && detail !== '—' ? <Text selectable style={styles.caption}>{detail}</Text> : null}
