@@ -47,11 +47,15 @@ The published APK supports [one saved connection](fastlane/metadata/android/en-U
 
 ## Screenshots
 
-Authentic Android screenshots are still pending and will be added to this page and the F-Droid listing metadata.
+These screenshots show the current source running in the iPhone 18 Pro simulator with sample data. Select an image to view it at full size.
 
 | Dashboard | Explore | Realtime |
-| --- | --- | --- |
-| Coming soon | Coming soon | Coming soon |
+| :---: | :---: | :---: |
+| [![Dashboard showing six metrics and changes from the previous 30 days](docs/screenshots/ios/dashboard.png)](docs/screenshots/ios/dashboard.png) | [![Explore showing visitor and pageview trends and top referrers](docs/screenshots/ios/explore.png)](docs/screenshots/ios/explore.png) | [![Realtime showing active visitors and recent sessions](docs/screenshots/ios/realtime.png)](docs/screenshots/ios/realtime.png) |
+
+| Metric Trends | Locations | Technology |
+| :---: | :---: | :---: |
+| [![Daily unique users and sessions in dark mode](docs/screenshots/ios/metric-trends.png)](docs/screenshots/ios/metric-trends.png) | [![World map and country rankings by session count in dark mode](docs/screenshots/ios/locations.png)](docs/screenshots/ios/locations.png) | [![Browsers ranked by session count in dark mode](docs/screenshots/ios/technology.png)](docs/screenshots/ios/technology.png) |
 
 ## Getting Started
 
