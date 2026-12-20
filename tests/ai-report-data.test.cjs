@@ -57,7 +57,7 @@ test('AI reports serialize only the six finite aggregate metrics and non-identif
 
 test('AI reports use the analytics timezone and request time for calendar selections', () => {
   const body = payload();
-  assert.equal(AI_REPORT_PROMPT_VERSION, 4);
+  assert.equal(AI_REPORT_PROMPT_VERSION, 5);
   assert.equal(body.language, 'en');
   assert.equal(body.dataAsOf, '2026-11-27T17:30:00.000Z');
   assert.equal(body.currentPeriodInProgress, false);
@@ -67,18 +67,26 @@ test('AI reports use the analytics timezone and request time for calendar select
 });
 
 test('both prompt roles explicitly request the selected language and localized headings', () => {
-  for (const [language, instruction, heading] of [
-    ['en', 'Write the entire report in English.', '### Main finding'],
-    ['zh-Hans', '请用简体中文撰写整份报告。', '### 主要发现'],
+  for (const [language, instruction, headings] of [
+    ['en', 'Write the entire report in English.', ['### Key findings', '### Evidence and interpretation', '### Recommended actions']],
+    ['zh-Hans', '请用简体中文撰写整份报告。', ['### 主要发现', '### 数据解读', '### 行动建议']],
   ]) {
     const [system, user] = buildAiReportMessages(reportInput({ language }));
     const body = JSON.parse(user.content);
-    assert.ok(system.content.startsWith(instruction));
-    assert.ok(system.content.includes(heading));
+    assert.ok(system.content.startsWith(body.instruction));
     assert.ok(body.instruction.startsWith(instruction));
-    assert.ok(body.instruction.includes(heading));
+    assert.deepEqual(body.instruction.match(/^### .+$/gm), headings);
     assert.equal(body.language, language);
   }
+});
+
+test('report instructions call for measurable actions and a cautious fallback with sparse data', () => {
+  const [system] = buildAiReportMessages(reportInput({ overview: { sessions: 2 }, previousOverview: null }));
+  assert.match(system.content, /one or two actions in priority order/i);
+  assert.match(system.content, /metric, a comparison window with the same filters/i);
+  assert.match(system.content, /one targeted measurement check/i);
+  assert.match(system.content, /No comparable overview metrics/);
+  assert.doesNotMatch(system.content, /Limit findings and actions to the selected traffic|sameElapsedYesterday/);
 });
 
 test('AI reports omit misleading comparisons for calendar selections that include an unfinished day', () => {
@@ -227,7 +235,9 @@ test('complete-week evidence uses the same scope and sends bounded rankings with
   assert.deepEqual(previousQueries.map(query => query.get('parameter')).sort(), ['pathname', 'referrer']);
   assert.ok(previousQueries.every(query => query.get('end_date') === '2026-11-20' && query.get('limit') === '20'));
   const messages = data.buildAiReportMessages({ ...input, evidence });
-  assert.match(messages[0].content, /up to three short evidence bullets/i);
+  assert.match(messages[0].content, /limit findings and actions to the selected traffic/i);
+  assert.doesNotMatch(messages[0].content, /No comparable overview metrics/);
+  assert.match(messages[0].content, /counts and shares/i);
   assert.match(messages[0].content, /breakdown share uses that dimension.s own denominator/i);
   assert.match(messages[0].content, /compare an individual row only when its matching previous values are provided/i);
   const sent = JSON.stringify(messages);
@@ -277,7 +287,7 @@ test('Today compares additive pageviews over the same elapsed part of yesterday'
     ['2026-11-26T16:00:00Z', '2026-11-26T17:30:00Z'],
   ]);
   const [system, user] = data.buildAiReportMessages({ ...input, evidence });
-  assert.match(system.content, /### Main finding, ### Evidence, and optionally ### Next check/);
+  assert.match(system.content, /Label totals as partial. Compare only sameElapsedYesterday/);
   assert.equal(JSON.parse(user.content).comparison.metrics, undefined);
   assert.deepEqual(JSON.parse(user.content).evidence, evidence);
 });

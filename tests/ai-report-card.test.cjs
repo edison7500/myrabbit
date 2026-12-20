@@ -284,7 +284,8 @@ test('a report generated under the previous prompt remains in history without ap
   await first.press('Generate report');
   const [row] = await first.savedReports();
   const previousStorage = createLoader()('src/storage/ai-report-history.web.ts');
-  const [previous] = await previousStorage.saveAiReport({ ...row, promptVersion: 3, text: reports.traditional });
+  assert.equal(row.promptVersion, 5);
+  const [previous] = await previousStorage.saveAiReport({ ...row, promptVersion: 4, text: reports.traditional });
   const reopened = await mountCard(t, { storage: previousStorage });
   assert.ok(!reopened.text().includes(reports.traditional));
   const [historyRow] = reopened.tree.root.findByType('SettingsTable').props.rows;
