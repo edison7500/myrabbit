@@ -7,7 +7,7 @@
 <p align="center">A lightweight Rybbit analytics client for iOS and Android.<br />Connect directly to Rybbit Cloud or your self-hosted instance.</p>
 
 <p align="center">
-  <a href="https://github.com/edison7500/myrabbit/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/version-v0.1.0-8B5CF6" alt="Version: v0.1.0" /></a>
+  <a href="https://github.com/edison7500/myrabbit/releases/tag/v0.1.1"><img src="https://img.shields.io/badge/version-v0.1.1-8B5CF6" alt="Version: v0.1.1" /></a>
   <a href="https://docs.expo.dev/versions/v57.0.0/"><img src="https://img.shields.io/badge/Expo-SDK_57-000020" alt="Expo SDK 57" /></a>
   <a href="https://reactnative.dev/"><img src="https://img.shields.io/badge/React_Native-0.86.3-61DAFB" alt="React Native 0.86.3" /></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-6.0-3178C6" alt="TypeScript 6.0" /></a>
@@ -18,9 +18,7 @@
 
 MyRabbit brings your [Rybbit](https://rybbit.com/) website analytics to your phone: check key metrics, explore traffic, and see recent visitor activity. It communicates directly with your configured Rybbit server, with no MyRabbit backend or proxy.
 
-**v0.1.0 for Android** was published on October 23, 2026. Download the signed APK and SHA-256 checksum from [GitHub Releases](https://github.com/edison7500/myrabbit/releases/tag/v0.1.0). F-Droid packaging is in preparation; Linux x86_64 build validation and F-Droid review remain pending.
-
-The published APK supports [one saved connection](fastlane/metadata/android/en-US/full_description.txt). The features and instructions below describe the current source tree. [Build from source](#development) for multiple connections, visitor profiles, and AI reports.
+**[MyRabbit v0.1.1 for Android](https://github.com/edison7500/myrabbit/releases/tag/v0.1.1)** requires Android 7.0 or later. Download the [signed APK](https://github.com/edison7500/myrabbit/releases/download/v0.1.1/MyRabbit-0.1.1-2-release.apk) and [SHA-256 checksum](https://github.com/edison7500/myrabbit/releases/download/v0.1.1/MyRabbit-0.1.1-2-release.apk.sha256) or visit the [MyRabbit download page](https://myrabbit.pages.dev/). F-Droid packaging is still in progress.
 
 ## Features
 
@@ -47,7 +45,23 @@ The published APK supports [one saved connection](fastlane/metadata/android/en-U
 
 ## Screenshots
 
-These screenshots show the current source running in the iPhone 18 Pro simulator with sample data. Select an image to view it at full size.
+Both galleries use sample data. Select a screenshot to view it at full size.
+
+### Android
+
+Captured on Android 13 in Redroid with a [demo build of MyRabbit 0.1.1](fastlane/README.md#phone-screenshots).
+
+| Dashboard | Explore | Realtime |
+| :---: | :---: | :---: |
+| [![Dashboard comparing six metrics with the previous 30 days](fastlane/metadata/android/en-US/images/phoneScreenshots/1.png)](fastlane/metadata/android/en-US/images/phoneScreenshots/1.png) | [![Explore showing traffic trends and top referrers](fastlane/metadata/android/en-US/images/phoneScreenshots/2.png)](fastlane/metadata/android/en-US/images/phoneScreenshots/2.png) | [![Realtime showing active visitors and recent sessions](fastlane/metadata/android/en-US/images/phoneScreenshots/3.png)](fastlane/metadata/android/en-US/images/phoneScreenshots/3.png) |
+
+| Metric Trends | Locations | Technology |
+| :---: | :---: | :---: |
+| [![Daily unique users and sessions in dark mode](fastlane/metadata/android/en-US/images/phoneScreenshots/4.png)](fastlane/metadata/android/en-US/images/phoneScreenshots/4.png) | [![World map and countries ranked by sessions in dark mode](fastlane/metadata/android/en-US/images/phoneScreenshots/5.png)](fastlane/metadata/android/en-US/images/phoneScreenshots/5.png) | [![Browser usage ranked by sessions in dark mode](fastlane/metadata/android/en-US/images/phoneScreenshots/6.png)](fastlane/metadata/android/en-US/images/phoneScreenshots/6.png) |
+
+### iOS
+
+Captured in the iPhone 18 Pro simulator.
 
 | Dashboard | Explore | Realtime |
 | :---: | :---: | :---: |
@@ -60,7 +74,7 @@ These screenshots show the current source running in the iPhone 18 Pro simulator
 ## Getting Started
 
 1. Open your Rybbit web interface (Cloud or self-hosted) and create an API key in its settings. See Rybbit’s [API key guide](https://rybbit.com/docs/api/getting-started). The key needs access to organization/site discovery and analytics reads. For event names and properties on servers with scoped keys, include `events:read`.
-2. Open the [Android release](https://github.com/edison7500/myrabbit/releases/tag/v0.1.0) or your [local build](#development). Tap **Add connection** on the startup screen (**Add a site** in Android v0.1.0). Choose **Cloud** or enter your self-hosted server URL, then paste the API key.
+2. Open the [Android release](https://github.com/edison7500/myrabbit/releases/tag/v0.1.1) or your [local build](#development). Tap **Add connection** on the startup screen. Choose **Cloud** or enter your self-hosted server URL, then paste the API key.
 3. Tap **Test Connection**, then **Save & Continue**. The test checks organization access. MyRabbit then looks up accessible sites and opens the first one. If the list is empty, check site access in Rybbit and tap **Refresh sites**.
 
 You need an existing Rybbit site to view analytics. Self-hosted API availability varies by server version. Browser previews also require server CORS support and lose saved connections on refresh.
@@ -170,7 +184,7 @@ WidgetKit rereads the cache on a system-managed schedule of about 30 minutes. Th
 - [Development, architecture, builds, troubleshooting, and testing](docs/DEVELOPMENT.md)
 - [Android release workflow and F-Droid preparation](docs/ANDROID_RELEASE.md)
 - [Linux x86_64 build validation and evidence checklist](docs/LINUX_BUILD.md)
-- [v0.1.0 release status and outstanding F-Droid requirements](docs/RELEASE_STATUS.md)
+- [Android release status and outstanding F-Droid requirements](docs/RELEASE_STATUS.md)
 - [Privacy and API key handling](docs/PRIVACY.md)
 - [Rybbit API client and response contracts](src/api/rybbit/README.md)
 - [Local storage boundaries](src/storage/README.md)

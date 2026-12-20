@@ -1,8 +1,20 @@
-# v0.1.0 release and F-Droid status
+# Android releases and F-Droid status
+
+## v0.1.1 for Android
+
+The [v0.1.1 release](https://github.com/edison7500/myrabbit/releases/tag/v0.1.1) uses version code 2 and the same application ID, signing certificate, SDK levels and ABIs as v0.1.0.
+
+- `MyRabbit-0.1.1-2-release.apk` and `MyRabbit-0.1.1-2-release.apk.sha256`
+- APK SHA-256 `3463c68f0452392356db691c8b759d924499bb6404908c134493060885a8f921`
+- Signing certificate SHA-256 `82e57d1ffb7b36872ef5e60c9aed49436997a79d6dda8dfd9677dd99ade07ea6`
+
+The unsigned APK was built on Debian 13 x86_64 from a source snapshot based on `76adbaa` with the version and TypeScript configuration changes applied before commit. The snapshot SHA-256 is `8d8502e5b2e89e94f558bb366d76d85dd38a52155d016dc663913148c01c44b8`. Signing on macOS passed APK Signature Scheme v2 and v3 verification. On Android 13 in Redroid, the signed APK launched and opened the connection setup screen. Physical-device testing, a clean rebuild from the tag and F-Droid validation remain pending.
+
+## v0.1.0 archive
 
 Updated on **2026-10-26** after reviewing the public repository, GitHub release and matching local APK. Linux x86_64 validation is the next planned step and has not been run. This record does not establish F-Droid acceptance or physical-device behavior.
 
-## Published Android release
+### Published Android release
 
 - Public source: [edison7500/myrabbit](https://github.com/edison7500/myrabbit), under MIT with retained Expo notices.
 - [v0.1.0](https://github.com/edison7500/myrabbit/releases/tag/v0.1.0) was published on **2026-10-23**. Its tag resolves to `7e13d3c3abd287514d2eca803416922ad0fec069`.
@@ -27,7 +39,7 @@ The matching local APK's ignored `.build-info.json` records `sourceCommit: 0acfd
 
 Follow [Linux x86_64 build validation](LINUX_BUILD.md), retain the clean source commit and logs, and investigate differences before claiming reproducibility or upstream signature reuse. An unsigned rebuild will have a different whole-file hash from a signed APK. Keep the existing release/tag intact; source fixes should receive a new release and increased version code.
 
-## Prepared
+### Prepared
 
 - App/package version `0.1.0`, Android version code `1`, stable application ID `im.jiaxin.myrabbit`.
 - Local command-line debug, unsigned release and explicitly signed release build commands, artifact checksums and source/dirty-state sidecars.
@@ -56,9 +68,9 @@ The following results were recorded on **2026-10-21**, before publication. They 
 
 ## Remaining F-Droid work
 
-- **Linux x86_64:** the target machine runs Debian 13 amd64. Its standard APT repository has no `openjdk-17-jdk`; the [guide](LINUX_BUILD.md#install-jdk-17-on-debian-13) uses a checksum-verified Temurin 17 JDK archive to satisfy React Native's explicit toolchain request. Build the tagged source in a fresh checkout and record OS/host architecture, Node/npm, JDK, SDK/NDK/CMake, Gradle, npm checks, the unsigned APK and native dependency reports. No Linux result is recorded yet.
+- **Linux x86_64:** follow the [guide](LINUX_BUILD.md) to repeat the build from a fresh checkout of the tag and record the toolchain, npm checks, unsigned APK and native dependency reports.
 - **F-Droid recipe and scanners:** the draft still contains a commit placeholder and both disable reasons. It checks exact Node/npm/Gradle versions without provisioning them. Complete approved toolchain provisioning and pass metadata lint, source/APK scanning and the build in the F-Droid environment.
-- **Device and screenshots:** no completed physical-device acceptance record is available in the repository; real Android screenshots remain missing. Complete the [device acceptance record](ANDROID_RELEASE.md#device-acceptance-record).
+- **Device and screenshots:** the [0.1.1 phone screenshots](../fastlane/README.md#phone-screenshots) were captured on Android 13 in Redroid with sample data. The [physical-device acceptance record](ANDROID_RELEASE.md#device-acceptance-record) is still pending.
 - **Signing:** an upstream release signature now exists. Confirm backup/recovery of that same key, publish its certificate fingerprint with the release, and decide whether F-Droid uses a separate signature or verified upstream signature reuse. Byte-for-byte reproducibility is encouraged, not a general inclusion requirement.
 - **Native dependency compliance:** Expo packages contain precompiled `local-maven-repo` AAR/source JAR copies even when source builds are selected. Native npm tools, Hermes/React Native artifacts, Maven dependencies and final APK permissions/network behavior still need F-Droid source/APK scanning and provenance review. No scanner exceptions have been added.
 - **Artwork/attribution:** the existing logo has been reused; its origin and redistribution rights need maintainer confirmation. Complete third-party attribution against the actual Android dependency graph.

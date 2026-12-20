@@ -3,13 +3,17 @@ View your Rybbit website analytics on Android with MyRabbit, an independent, ope
 Connect to Rybbit Cloud or your own self-hosted Rybbit server using a manually created API key. Requests go directly to your configured server, with no MyRabbit backend or proxy.
 
 Features:
-* Dashboard metrics and traffic charts with selectable date ranges
-* Traffic breakdowns for content, referrers, technology, locations and events
-* Recent visitor sessions and activity
-* Switching between sites accessible to your API key
+* Save multiple Cloud and self-hosted connections, each with its own API key and selected site
+* Compare six dashboard metrics over a saved date range
+* Filter traffic by referrer, channel, campaign or browser and explore a country map
+* Inspect browser and OS versions, event properties and session timelines
+* See active visitor counts and open visitor profiles from Realtime
+* Generate optional seven-day reports with a configured AI provider
 * Light, dark and system appearance
 * Local credential storage using Expo SecureStore on Android
 
-An existing Rybbit site and an API key with organization/site discovery and analytics read access are required. Self-hosted API support depends on the server version. One server connection is saved at a time. Removing it clears local credentials and site selection without deleting server analytics.
+An existing Rybbit site and an API key with organization/site discovery and analytics read access are required. Self-hosted API support depends on the server version. Removing a connection clears its local credentials and site selection without deleting server analytics or saved reports.
+
+Website icons use DuckDuckGo’s favicon service, which receives the hostname. Generating a report sends analytics data to the AI provider you choose.
 
 MyRabbit is not affiliated with or endorsed by Rybbit.

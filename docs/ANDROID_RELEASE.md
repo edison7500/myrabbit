@@ -2,9 +2,9 @@
 
 [Back to MyRabbit](../README.md)
 
-**v0.1.0** was [published on GitHub](https://github.com/edison7500/myrabbit/releases/tag/v0.1.0) on October 23, 2026 with a signed Android APK and checksum. F-Droid packaging and acceptance remain pending. See the [release status](RELEASE_STATUS.md) for verified artifact details and outstanding work.
+The [v0.1.1 GitHub release](https://github.com/edison7500/myrabbit/releases/tag/v0.1.1) includes the signed Android APK and its SHA-256 checksum. See the [release status](RELEASE_STATUS.md) for verification details and outstanding F-Droid work.
 
-The stable Android application ID is `im.jiaxin.myrabbit`; the initial version name is `0.1.0` and version code is `1`. Keep the application ID unchanged for future updates and increase the version code for each release. For the next validation step on a separate machine, follow [Linux x86_64 build validation](LINUX_BUILD.md).
+The current source uses Android application ID `im.jiaxin.myrabbit`, version name `0.1.1` and version code `2`. Keep the application ID unchanged for future updates and increase the version code for each release. For validation on a separate machine, follow [Linux x86_64 build validation](LINUX_BUILD.md).
 
 ## Command-line environment
 
@@ -44,9 +44,9 @@ Each local build command applies Expo prebuild with `--no-clean`, then builds wi
 
 Artifacts, SHA-256 checksums and source/dirty-state `.build-info.json` sidecars are written to the ignored `artifacts/android/` directory:
 
-- `MyRabbit-0.1.0-1-debug.apk`
-- `MyRabbit-0.1.0-1-unsigned.apk`
-- `MyRabbit-0.1.0-1-release.apk` (only when explicitly signed)
+- `MyRabbit-0.1.1-2-debug.apk`
+- `MyRabbit-0.1.1-2-unsigned.apk`
+- `MyRabbit-0.1.1-2-release.apk` (only when explicitly signed)
 
 The config plugin clears Expo's default debug signing for release builds. Running Gradle directly without signing variables also produces an unsigned release, as required for F-Droid packaging.
 
@@ -75,7 +75,7 @@ Supply these variables through your local secret manager or private shell sessio
 ```sh
 npm run android:apk:release
 "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs \
-  artifacts/android/MyRabbit-0.1.0-1-release.apk
+  artifacts/android/MyRabbit-0.1.1-2-release.apk
 adb devices -l
 npm run android:release
 ```
@@ -96,13 +96,12 @@ Record device model, Android version, source commit, APK SHA-256, signing certif
 - [ ] Light/dark appearance, Android back navigation and large text remain usable.
 - [ ] Removing the connection clears local credentials/site selection without changing server sites or analytics.
 - [ ] An update signed by the same release key installs over the prior build and preserves expected local settings.
-- [ ] Capture authentic Android screenshots with non-sensitive test data for Fastlane metadata.
 
 ## F-Droid preparation
 
 Read the current [inclusion policy](https://f-droid.org/docs/Inclusion_Policy/), [submission guide](https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide/), [metadata reference](https://f-droid.org/docs/Build_Metadata_Reference/) and [anti-features](https://f-droid.org/docs/Anti-Features/). Check the policy's active-development requirement (normally three months, with documented exceptions) before requesting inclusion.
 
-Upstream listing text, icon and version-code changelog live in `fastlane/metadata/android/en-US/`. Fastlane itself is not needed. Add real Android screenshots under `images/phoneScreenshots/`; do not substitute mockups or iOS/web captures. The draft build recipe is in [`fdroid/im.jiaxin.myrabbit.yml`](../fdroid/im.jiaxin.myrabbit.yml). It is disabled and has not passed `fdroid build`; it must be completed in `fdroiddata` before submission. Listing metadata and the F-Droid build recipe serve different purposes.
+Upstream listing text, icon, version-code changelog and [Android phone screenshots](../fastlane/README.md#phone-screenshots) live in `fastlane/metadata/android/en-US/`. Fastlane itself is not needed. Refresh the numbered PNGs under `images/phoneScreenshots/` using Android and non-sensitive sample data. The draft build recipe is in [`fdroid/im.jiaxin.myrabbit.yml`](../fdroid/im.jiaxin.myrabbit.yml). It is disabled and has not passed `fdroid build`; it must be completed in `fdroiddata` before submission. Listing metadata and the F-Droid build recipe serve different purposes.
 
 Before enabling the recipe:
 

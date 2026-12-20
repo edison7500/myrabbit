@@ -4,7 +4,7 @@
 
 Use a separate **64-bit x86 Linux host** (`uname -m`: `x86_64`; Debian/Ubuntu architecture: `amd64`) to validate the published Android source. The host can cross-compile the ARM and x86 Android ABIs; it does not need to match the phone's CPU. A 32-bit x86 installation is not the intended environment.
 
-**Status: pending execution.** These instructions prepare the next validation run; they are not a successful Linux build report. First establish a clean unsigned release build, then validate the F-Droid recipe and scanners separately. Neither step proves device behavior or byte-for-byte reproducibility.
+The [0.1.1 source snapshot](RELEASE_STATUS.md#v011-for-android) built successfully on Debian 13 amd64. The commands below still target v0.1.0, matching the disabled F-Droid draft. For a clean rebuild of v0.1.1, use its tag and commit, version code 2 and `MyRabbit-0.1.1-2-unsigned.apk`. F-Droid recipe validation, scanning and reproducibility checks remain separate tasks.
 
 ## 1. Provision the host
 
@@ -180,6 +180,6 @@ Fill in this record after the run, link retained logs/artifacts, and update [rel
 | Native dependency source/license review | Pending |
 | Second clean build comparison, if attempted | Pending |
 | F-Droid tool versions, lint, source/APK scans and build | Pending |
-| Physical Android device tests and screenshots | Pending; tracked separately |
+| Physical Android device tests | Pending. The [Android listing screenshots](../fastlane/README.md#phone-screenshots) use Redroid. |
 
 For device tests, use the existing signed GitHub release or sign a build through the [upstream release workflow](ANDROID_RELEASE.md#upstream-signing-and-installation) with the existing release key. Do not transfer the release key to the Linux machine just to validate an unsigned build. F-Droid upstream signature reuse requires its own [reproducibility verification](https://f-droid.org/docs/Reproducible_Builds/).

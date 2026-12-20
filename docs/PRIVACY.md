@@ -1,6 +1,6 @@
 # Privacy and API keys
 
-This page describes the current source tree. For the published Android APK, see the [v0.1.0 privacy notes](https://github.com/edison7500/myrabbit/blob/v0.1.0/docs/PRIVACY.md).
+This page describes MyRabbit 0.1.1. For the previous Android release, see the [v0.1.0 privacy notes](https://github.com/edison7500/myrabbit/blob/v0.1.0/docs/PRIVACY.md).
 
 MyRabbit is an independent client that connects directly to the Rybbit Cloud or self-hosted server you configure. There is no MyRabbit backend or proxy. You need an existing Rybbit account/site and a manually created API key; MyRabbit does not implement password login.
 

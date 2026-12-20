@@ -1,0 +1,1 @@
+Save multiple Cloud and self-hosted connections and switch between sites. Compare metric trends over a saved date range, filter traffic and explore sessions on a country map. Inspect campaign traffic, browser and OS versions, and custom event properties. Open visitor profiles and session timelines from Realtime. Generate optional seven-day reports with your chosen AI provider.
