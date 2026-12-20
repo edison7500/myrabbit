@@ -72,11 +72,24 @@ Connection removal is local to the chosen profile, credential, site catalog and 
 ## Verification
 
 - `npm ci`: install locked dependencies.
-- `npm start`: start Expo; `npm run ios`, `npm run android`, and `npm run web` launch platform development targets.
+- `npm start` starts Expo. Use `npm run ios` and `npm run web` on the Mac. Run `npm run android` on `asm201`.
 - Run `npm run typecheck` and `npm run lint` for code changes.
 - Run `npm run export` for routing, dependency, app configuration, or cross-platform changes. It bundles iOS, Android, and static web output; it does not prove native runtime behavior.
 - For navigation or connection changes, exercise the affected flow on the relevant platform. Report which platforms were actually tested and any checks that could not run.
 - Add focused tests for substantial logic when appropriate. Documentation-only changes do not require application builds.
+
+## Android builds and releases
+
+Run **all native Android builds on `asm201`** over SSH, including debug, QA and release builds. Source sync to `asm201` is authorized for these builds. **Sign release APKs only on the Mac** with the existing MyRabbit key. Never copy the keystore, signing configuration, passwords, API keys or `.env` files to the build host. If the host or key is unavailable, report the blocker. Do not switch build hosts or generate a replacement key.
+
+For an Android release request, complete the following steps in order. A build-only request stops before publication.
+
+1. **Prepare the source.** Check the latest GitHub release. Update the version in `app.json`, `package.json` and `package-lock.json`, increment Android `versionCode`, and keep `im.jiaxin.myrabbit`. Update the README and Fastlane changelog. Commit the release changes, record the commit SHA and sync only the required source from that commit to a fresh directory on `asm201`. Verify the source archive SHA-256 there.
+2. **Build unsigned APKs.** On `asm201`, use Node 24, JDK 17 and the Android SDK. Run `npm ci`, then `npm run android:apk:unsigned -- --abi arm64-v8a` and `npm run android:apk:unsigned` for the four-ABI universal APK. Save each R8 mapping before the next build. Return the APKs, checksums, build records and mappings to the Mac. Keep audit files private under `artifacts/release-audit/<version>/`.
+3. **Sign on the Mac.** Verify both unsigned hashes, package ID, version, ABIs, SDK levels, permissions and alignment. Use `apksigner sign` on the transferred APKs. The npm signed-release scripts rebuild the app, so skip them for this workflow. Verify v2/v3 signatures and the previous release's certificate fingerprint with `apksigner verify --verbose --print-certs`. Generate a fresh `.sha256` for each final signed filename.
+4. **Test before publishing.** Require passing `npm test`, `npm run typecheck`, `npm run lint` and `npm run export`. Test both signed APKs on Redroid on `asm201`, including an in-place upgrade from the previous GitHub release, cold starts, restarts and connection validation. Exercise saved-site restoration, charts, Explore, Realtime and changed flows. Isolate synthetic data in a separate QA package. Report emulation, ARM translation, mock data and untested scenarios explicitly. Resolve failures and retest before publishing.
+5. **Publish to GitHub.** Push the tested commit and tag it as `v<version>` in `edison7500/myrabbit`. Preserve previous tags and releases. Publish as Latest with release notes, both tested signed APKs and both checksum files. Re-download all four assets, compare them with the local originals and recheck signatures before switching the website.
+6. **Update the website.** Follow `../myrabbit-pages/README.md`. Update both languages, versioned links, signed sizes, hashes, verification commands and release QR code. Make ARM64 the primary download and keep the universal option visible. Preview on mobile and desktop, commit and push the site changes. Verify production deployment. If the push does not publish the update, run `wrangler pages deploy public --project-name myrabbit --branch master` from `../myrabbit-pages`. Verify both download links, checksums and QR code on `myrabbit.jiaxin.im` and `myrabbit.pages.dev`. Record the release and test results in `docs/RELEASE_STATUS.md`.
 
 ## Working conventions
 
