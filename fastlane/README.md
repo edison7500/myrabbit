@@ -5,7 +5,7 @@ F-Droid can read `metadata/android/en-US/` from this directory without installin
 - `title.txt`: application title.
 - `short_description.txt`: fewer than 80 characters, without a trailing full stop.
 - `full_description.txt`: features and prerequisites; keep it consistent with the tested APK.
-- `changelogs/1.txt` and `changelogs/2.txt`: release notes by version code, at most 500 characters each.
+- `changelogs/1.txt`, `changelogs/2.txt` and `changelogs/3.txt`: release notes by version code, at most 500 characters each.
 - `images/icon.png`: 512 × 512 PNG derived from the app's existing `assets/images/myrabbit-logo.png`. Confirm artwork redistribution rights before publication.
 
 ## Phone screenshots

@@ -1,5 +1,18 @@
 # Android releases and F-Droid status
 
+## v0.1.2 for Android
+
+The [v0.1.2 release](https://github.com/edison7500/myrabbit/releases/tag/v0.1.2) uses version code 3 and Android 7.0 or later. Both APKs were built on Linux from [`d7d7462`](https://github.com/edison7500/myrabbit/commit/d7d74624117737e72c5e2da054ad69da16685ca7) and signed on macOS. R8, resource shrinking and native library compression reduce the download size. The universal APK retains all four ABIs.
+
+| Signed APK | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `MyRabbit-0.1.2-3-release-arm64-v8a.apk` | 23,888,370 | `87876737c61385fff9a14bf682b0325231b565365c1d4634d3858c1ea164a994` |
+| `MyRabbit-0.1.2-3-release.apk` | 49,576,058 | `6d8de9544ae7c92ec9ec91875aebcc38ed19313f554fef3db91554a17799eb3c` |
+
+Both GitHub APKs and their checksum files matched the local originals after download. APK Signature Schemes v2 and v3 verified with the same certificate as v0.1.1, SHA-256 `82e57d1ffb7b36872ef5e60c9aed49436997a79d6dda8dfd9677dd99ade07ea6`.
+
+On Android 13 in Redroid, the ARM64 APK updated the published v0.1.1 in place using ARM translation. The universal APK then ran on x86_64. Both passed cold starts, restarts and form validation. The previous installation had no saved connection. A separate test build with synthetic responses exercised saving, site switching, restart restoration, charts, Explore and Realtime. Physical devices and live Rybbit accounts were not tested.
+
 ## v0.1.1 for Android
 
 The [v0.1.1 release](https://github.com/edison7500/myrabbit/releases/tag/v0.1.1) uses version code 2 and the same application ID, signing certificate, SDK levels and ABIs as v0.1.0.
