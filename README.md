@@ -7,7 +7,7 @@
 <p align="center">A lightweight Rybbit analytics client for iOS and Android.<br />Connect directly to Rybbit Cloud or your self-hosted instance.</p>
 
 <p align="center">
-  <a href="https://github.com/edison7500/myrabbit/releases/tag/v0.1.1"><img src="https://img.shields.io/badge/version-v0.1.1-8B5CF6" alt="Version: v0.1.1" /></a>
+  <a href="https://github.com/edison7500/myrabbit/releases/tag/v0.1.2"><img src="https://img.shields.io/badge/version-v0.1.2-8B5CF6" alt="Version: v0.1.2" /></a>
   <a href="https://docs.expo.dev/versions/v57.0.0/"><img src="https://img.shields.io/badge/Expo-SDK_57-000020" alt="Expo SDK 57" /></a>
   <a href="https://reactnative.dev/"><img src="https://img.shields.io/badge/React_Native-0.86.3-61DAFB" alt="React Native 0.86.3" /></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-6.0-3178C6" alt="TypeScript 6.0" /></a>
@@ -18,7 +18,7 @@
 
 MyRabbit brings your [Rybbit](https://rybbit.com/) website analytics to your phone: check key metrics, explore traffic, and see recent visitor activity. It communicates directly with your configured Rybbit server, with no MyRabbit backend or proxy.
 
-**[MyRabbit v0.1.1 for Android](https://github.com/edison7500/myrabbit/releases/tag/v0.1.1)** requires Android 7.0 or later. Download the [signed APK](https://github.com/edison7500/myrabbit/releases/download/v0.1.1/MyRabbit-0.1.1-2-release.apk) and [SHA-256 checksum](https://github.com/edison7500/myrabbit/releases/download/v0.1.1/MyRabbit-0.1.1-2-release.apk.sha256) or visit the [MyRabbit download page](https://myrabbit.pages.dev/). F-Droid packaging is still in progress.
+**[MyRabbit v0.1.2 for Android](https://github.com/edison7500/myrabbit/releases/tag/v0.1.2)** requires Android 7.0 or later. Download the [ARM64 APK](https://github.com/edison7500/myrabbit/releases/download/v0.1.2/MyRabbit-0.1.2-3-release-arm64-v8a.apk) ([SHA-256](https://github.com/edison7500/myrabbit/releases/download/v0.1.2/MyRabbit-0.1.2-3-release-arm64-v8a.apk.sha256)) for most recent phones. If you’re unsure about your device, choose the [universal APK](https://github.com/edison7500/myrabbit/releases/download/v0.1.2/MyRabbit-0.1.2-3-release.apk) ([SHA-256](https://github.com/edison7500/myrabbit/releases/download/v0.1.2/MyRabbit-0.1.2-3-release.apk.sha256)). See the [download page](https://myrabbit.pages.dev/) for installation instructions. F-Droid packaging is still in progress.
 
 ## Features
 
@@ -74,7 +74,7 @@ Captured in the iPhone 18 Pro simulator.
 ## Getting Started
 
 1. Open your Rybbit web interface (Cloud or self-hosted) and create an API key in its settings. See Rybbit’s [API key guide](https://rybbit.com/docs/api/getting-started). The key needs access to organization/site discovery and analytics reads. For event names and properties on servers with scoped keys, include `events:read`.
-2. Open the [Android release](https://github.com/edison7500/myrabbit/releases/tag/v0.1.1) or your [local build](#development). Tap **Add connection** on the startup screen. Choose **Cloud** or enter your self-hosted server URL, then paste the API key.
+2. Open the [Android release](https://github.com/edison7500/myrabbit/releases/tag/v0.1.2) or your [local build](#development). Tap **Add connection** on the startup screen. Choose **Cloud** or enter your self-hosted server URL, then paste the API key.
 3. Tap **Test Connection**, then **Save & Continue**. The test checks organization access. MyRabbit then looks up accessible sites and opens the first one. If the list is empty, check site access in Rybbit and tap **Refresh sites**.
 
 You need an existing Rybbit site to view analytics. Self-hosted API availability varies by server version. Browser previews also require server CORS support and lose saved connections on refresh.
@@ -145,6 +145,7 @@ npm run android    # Local Android build (Android SDK)
 npm run android:apk:debug # Debug APK (requires Metro to run)
 npm run android:apk:unsigned # Unsigned release APK for packaging
 npm run android:apk:release # Signed release APK; requires private signing variables
+npm run android:apk:release -- --abi arm64-v8a # Smaller signed APK for ARM64 devices
 npm run android:release # Build/install signed Release; select via ANDROID_SERIAL if needed
 npm run web        # Browser preview
 npm test           # Focused tests
@@ -152,6 +153,8 @@ npm run typecheck
 npm run lint
 npm run export     # Bundle iOS, Android, and static web
 ```
+
+Android release builds use Hermes, R8, resource shrinking and native library compression. The default APK supports all four ABIs. See [Android APK sizes and device compatibility](docs/ANDROID_RELEASE.md#apk-size-and-device-compatibility) to build for one architecture.
 
 The Explore map ships with [precomputed SVG paths](src/features/explore/country-paths.ts). To regenerate them, run `npm run generate:map`. The [generator](scripts/generate-country-map.mjs) checks the SHA-256 digest of the pinned Natural Earth map units, projects them with d3-geo (Web Mercator), and simplifies shared borders with TopoJSON. For offline regeneration, pass the matching file with `npm run generate:map -- /path/to/ne_50m_admin_0_map_units.geojson`. Normal builds use the checked-in paths.
 

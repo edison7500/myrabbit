@@ -50,7 +50,7 @@ test('Expo signing customization is idempotent and overrides the template after 
 
 // Exercise the real build orchestration while replacing SDK/process/filesystem
 // boundaries. These checks do not substitute for Gradle or device validation.
-function simulateBuild(mode, { fail, install = false } = {}) {
+function simulateBuild(mode, { fail, install = false, args = [] } = {}) {
   const calls = [], copies = [], writes = new Map();
   const names = ['ANDROID_HOME', ...Object.keys(signing)];
   const original = Object.fromEntries(names.map(name => [name, process.env[name]]));
@@ -73,7 +73,7 @@ function simulateBuild(mode, { fail, install = false } = {}) {
       },
     })('scripts/android-build.cjs');
     let error;
-    try { main([mode, ...(install ? ['--install'] : [])]); } catch (caught) { error = caught; }
+    try { main([mode, ...(install ? ['--install'] : []), ...args]); } catch (caught) { error = caught; }
     return { calls, copies, writes, error };
   } finally {
     console.log = originalLog;
@@ -90,17 +90,44 @@ test('packaging builds stay unsigned in a signing shell and record artifact prov
   assert.ok(result.calls[0].args.includes('--no-clean'), 'local builds must preserve the native directory and its build cache');
   const gradle = result.calls.find(call => call.command === './gradlew');
   assert.ok(gradle.args.includes(':app:assembleRelease'));
+  assert.equal(gradle.args.some(arg => arg.startsWith('-PreactNativeArchitectures=')), false);
   for (const call of result.calls.filter(call => call.command !== 'git')) {
     for (const name of Object.keys(signing)) assert.equal(call.env[name], undefined);
   }
   assert.equal(result.calls.some(call => call.command.endsWith('apksigner') || call.command.endsWith('/adb')), false);
   assert.match(result.copies[0].source, /app-release-unsigned\.apk$/);
+  assert.match(result.copies[0].destination, /MyRabbit-0\.1\.0-1-unsigned\.apk$/);
   const info = JSON.parse([...result.writes].find(([file]) => file.endsWith('.build-info.json'))[1]);
   assert.equal(info.workingTreeDirty, true);
   assert.equal(info.sourceCommit, 'a'.repeat(40));
   assert.equal(info.mode, 'unsigned');
+  assert.equal(info.abi, 'universal');
+  assert.equal(info.sizeBytes, Buffer.byteLength('synthetic APK'));
   assert.match(info.sha256, /^[a-f0-9]{64}$/);
   assert.doesNotMatch(JSON.stringify(info), /synthetic-store-password|synthetic-key-password/);
+});
+
+test('single-ABI builds scope the Gradle filter, artifacts and installation to the selected ABI', () => {
+  for (const abi of ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64']) {
+    const result = simulateBuild('release', { install: true, args: ['--abi', abi] });
+    assert.equal(result.error, undefined);
+    const gradle = result.calls.find(call => call.command === './gradlew');
+    assert.ok(gradle.args.includes(`-PreactNativeArchitectures=${abi}`));
+    const { source, destination } = result.copies[0];
+    assert.ok(destination.endsWith(`MyRabbit-0.1.0-1-release-${abi}.apk`));
+    assert.ok(result.writes.get(`${destination}.sha256`).endsWith(`-release-${abi}.apk\n`));
+    assert.equal(JSON.parse(result.writes.get(`${destination}.build-info.json`)).abi, abi);
+    assert.equal(result.calls.find(call => call.command.endsWith('apksigner')).args.at(-1), source);
+    assert.deepEqual(result.calls.find(call => call.command.endsWith('/adb')).args, ['install', '-r', destination]);
+  }
+});
+
+test('invalid ABI and unsigned installation requests fail before prebuild', () => {
+  for (const args of [['--abi'], ['--abi', 'arm64'], ['--abi', 'x86,arm64-v8a'], ['--install']]) {
+    const result = simulateBuild('unsigned', { args });
+    assert.ok(result.error);
+    assert.equal(result.calls.length, 0);
+  }
 });
 
 test('a signing verification failure prevents release artifact publication and installation', () => {

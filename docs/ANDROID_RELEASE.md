@@ -2,9 +2,9 @@
 
 [Back to MyRabbit](../README.md)
 
-The [v0.1.1 GitHub release](https://github.com/edison7500/myrabbit/releases/tag/v0.1.1) includes the signed Android APK and its SHA-256 checksum. See the [release status](RELEASE_STATUS.md) for verification details and outstanding F-Droid work.
+The [v0.1.2 GitHub release](https://github.com/edison7500/myrabbit/releases/tag/v0.1.2) provides signed ARM64 and universal APKs with separate SHA-256 checksums. See the [release status](RELEASE_STATUS.md) for verification details and outstanding F-Droid work.
 
-The current source uses Android application ID `im.jiaxin.myrabbit`, version name `0.1.1` and version code `2`. Keep the application ID unchanged for future updates and increase the version code for each release. For validation on a separate machine, follow [Linux x86_64 build validation](LINUX_BUILD.md).
+The current source uses Android application ID `im.jiaxin.myrabbit`, version name `0.1.2` and version code `3`. Keep the application ID unchanged for future updates and increase the version code for each release. For validation on a separate machine, follow [Linux x86_64 build validation](LINUX_BUILD.md).
 
 ## Command-line environment
 
@@ -44,13 +44,28 @@ Each local build command applies Expo prebuild with `--no-clean`, then builds wi
 
 Artifacts, SHA-256 checksums and source/dirty-state `.build-info.json` sidecars are written to the ignored `artifacts/android/` directory:
 
-- `MyRabbit-0.1.1-2-debug.apk`
-- `MyRabbit-0.1.1-2-unsigned.apk`
-- `MyRabbit-0.1.1-2-release.apk` (only when explicitly signed)
+- `MyRabbit-0.1.2-3-debug.apk`
+- `MyRabbit-0.1.2-3-unsigned.apk`
+- `MyRabbit-0.1.2-3-release.apk` (only when explicitly signed)
 
 The config plugin clears Expo's default debug signing for release builds. Running Gradle directly without signing variables also produces an unsigned release, as required for F-Droid packaging.
 
 `package.json` sets `expo.autolinking.android.buildFromSource` to `[".*"]` so Expo Android modules use their source projects instead of npm-packaged precompiled AARs. The unused copies still exist in installed packages and need scanner handling before F-Droid acceptance. This setting does not rebuild every Maven dependency; React Native and Hermes artifacts require separate provenance review. App configuration disables Expo OTA updates and blocks the template's external-storage and overlay permissions. The explicit SecureStore plugin excludes its encrypted preferences from Android backup/transfer rules; confirm these in the final merged release manifest as well as generated sources.
+
+## APK size and device compatibility
+
+The default APK includes all four ABIs and keeps the existing F-Droid output path. To reduce the download for a known device, check its supported ABIs and build for one of them. Choose the first supported entry from the device list.
+
+```sh
+adb shell getprop ro.product.cpu.abilist
+npm run android:apk:unsigned -- --abi arm64-v8a
+# With the release signing variables configured
+npm run android:apk:release -- --abi arm64-v8a
+```
+
+The APK commands accept `arm64-v8a`, `armeabi-v7a`, `x86` or `x86_64`. The filter applies to one Gradle invocation. An ARM64 release produces `MyRabbit-0.1.2-3-release-arm64-v8a.apk` with its own checksum and build record. The record includes the ABI and file size in bytes. Keep the universal APK available for other devices.
+
+Release builds use R8 and resource shrinking. Archive `android/app/build/outputs/mapping/release/mapping.txt` privately with each build to decode obfuscated stack traces. [Native library compression](https://developer.android.com/guide/topics/manifest/application-element#extractNativeLibs) reduces APK download size. Android extracts the device's libraries during installation, so installed size can differ from download size. The Hermes bundle stays uncompressed for startup.
 
 ## Upstream signing and installation
 
@@ -75,7 +90,7 @@ Supply these variables through your local secret manager or private shell sessio
 ```sh
 npm run android:apk:release
 "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs \
-  artifacts/android/MyRabbit-0.1.1-2-release.apk
+  artifacts/android/MyRabbit-0.1.2-3-release.apk
 adb devices -l
 npm run android:release
 ```

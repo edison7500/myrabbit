@@ -1,0 +1,1 @@
+Smaller Android downloads. Choose the ARM64 APK for most recent phones or the universal APK for all supported architectures. Install over your previous GitHub release to keep your connections and settings.

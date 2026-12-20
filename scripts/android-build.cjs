@@ -2,8 +2,10 @@ const { spawnSync } = require('node:child_process');
 const { existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync } = require('node:fs');
 const { resolve, join, isAbsolute } = require('node:path');
 const { createHash } = require('node:crypto');
+const { parseArgs } = require('node:util');
 
 const signingNames = ['MYRABBIT_KEYSTORE_FILE', 'MYRABBIT_KEYSTORE_PASSWORD', 'MYRABBIT_KEY_ALIAS', 'MYRABBIT_KEY_PASSWORD'];
+const supportedAbis = ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'];
 
 function buildEnvironment(mode, source) {
   if (!['debug', 'unsigned', 'release'].includes(mode)) throw new Error('Choose debug, unsigned, or release.');
@@ -20,9 +22,14 @@ function buildEnvironment(mode, source) {
 }
 
 function main(args = process.argv.slice(2)) {
-  const [mode, option, ...extra] = args;
+  const [mode, ...options] = args;
+  const { values: { abi, install } } = parseArgs({
+    args: options,
+    options: { abi: { type: 'string' }, install: { type: 'boolean' } },
+  });
+  if (abi !== undefined && !supportedAbis.includes(abi)) throw new Error(`Choose one ABI: ${supportedAbis.join(', ')}.`);
+  if (install && mode !== 'release') throw new Error('--install requires a signed release.');
   const env = buildEnvironment(mode, process.env);
-  if (extra.length || (option && option !== '--install') || (option && mode !== 'release')) throw new Error('Usage: android-build.cjs debug|unsigned|release [--install (release only)]');
   if (Number(process.versions.node.split('.')[0]) !== 24) throw new Error('Use Node.js 24 LTS (see .nvmrc).');
   if (process.platform === 'win32') throw new Error('Run this build workflow in Linux/WSL or macOS.');
   const root = resolve(__dirname, '..');
@@ -38,7 +45,10 @@ function main(args = process.argv.slice(2)) {
   const prebuildEnv = buildEnvironment('unsigned', env);
   run(process.execPath, [require.resolve('expo/bin/cli'), 'prebuild', '--platform', 'android', '--no-install', '--no-clean'], root, prebuildEnv);
   const variant = mode === 'debug' ? 'debug' : 'release';
-  run('./gradlew', [mode === 'debug' ? ':app:assembleDebug' : ':app:assembleRelease', '--no-daemon', '--console=plain'], join(root, 'android'));
+  const gradleArgs = [mode === 'debug' ? ':app:assembleDebug' : ':app:assembleRelease', '--no-daemon', '--console=plain'];
+  // React Native applies this as an NDK ABI filter for this invocation only.
+  if (abi) gradleArgs.push(`-PreactNativeArchitectures=${abi}`);
+  run('./gradlew', gradleArgs, join(root, 'android'));
   const apkName = mode === 'unsigned' ? 'app-release-unsigned.apk' : `app-${variant}.apk`;
   const apk = join(root, 'android', 'app', 'build', 'outputs', 'apk', variant, apkName);
   if (!existsSync(apk)) throw new Error(`Gradle did not produce ${apkName}.`);
@@ -48,10 +58,11 @@ function main(args = process.argv.slice(2)) {
   const { expo } = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8'));
   const destination = join(root, 'artifacts', 'android');
   mkdirSync(destination, { recursive: true });
-  const filename = `MyRabbit-${expo.version}-${expo.android.versionCode}-${mode}.apk`;
+  const filename = `MyRabbit-${expo.version}-${expo.android.versionCode}-${mode}${abi ? `-${abi}` : ''}.apk`;
   const output = join(destination, filename);
   copyFileSync(apk, output);
-  const sha256 = createHash('sha256').update(readFileSync(output)).digest('hex');
+  const bytes = readFileSync(output);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
   writeFileSync(`${output}.sha256`, `${sha256}  ${filename}\n`);
   const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' });
   const status = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
@@ -60,16 +71,18 @@ function main(args = process.argv.slice(2)) {
     versionName: expo.version,
     versionCode: expo.android.versionCode,
     mode,
+    abi: abi ?? 'universal',
+    sizeBytes: bytes.length,
     sha256,
     sourceCommit: commit.status === 0 ? commit.stdout.trim() : null,
     workingTreeDirty: status.status === 0 ? Boolean(status.stdout.trim()) : null,
     node: process.versions.node,
     platform: process.platform,
   }, null, 2)}\n`);
-  console.log(`APK: ${output}`);
+  console.log(`APK: ${output} (${(bytes.length / 1e6).toFixed(2)} MB)`);
   if (mode === 'unsigned') console.log('Unsigned packaging artifact; sign it before installing.');
   if (mode === 'debug') console.log('Debug APK requires Metro. Use a signed release for standalone device testing.');
-  if (option === '--install') run(join(sdk, 'platform-tools', 'adb'), ['install', '-r', output]);
+  if (install) run(join(sdk, 'platform-tools', 'adb'), ['install', '-r', output]);
 }
 
 if (require.main === module) {
