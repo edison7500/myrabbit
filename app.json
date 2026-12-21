@@ -14,7 +14,7 @@
       "icon": "./assets/images/myrabbit-logo.png",
       "bundleIdentifier": "im.jiaxin.myrabbit",
       "appleTeamId": "U644HLL3MX",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "MyRabbit connects directly to the Rybbit and Ollama servers you configure on your local network.",
         "UISupportedInterfaceOrientations": [
