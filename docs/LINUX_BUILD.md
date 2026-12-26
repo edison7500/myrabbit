@@ -4,7 +4,7 @@
 
 Use a separate **64-bit x86 Linux host** (`uname -m`: `x86_64`; Debian/Ubuntu architecture: `amd64`) to validate the published Android source. The host can cross-compile the ARM and x86 Android ABIs; it does not need to match the phone's CPU. A 32-bit x86 installation is not the intended environment.
 
-The [0.1.1 source snapshot](RELEASE_STATUS.md#v011-for-android) built successfully on Debian 13 amd64. The commands below still target v0.1.0, matching the disabled F-Droid draft. For a clean rebuild of v0.1.1, use its tag and commit, version code 2 and `MyRabbit-0.1.1-2-unsigned.apk`. F-Droid recipe validation, scanning and reproducibility checks remain separate tasks.
+These commands target the [v0.1.2 Android release](RELEASE_STATUS.md#v012-for-android). Run them on `asm201`. To test the F-Droid recipe directly, see [section 5](#5-validate-f-droid-packaging-separately).
 
 ## 1. Provision the host
 
@@ -43,7 +43,7 @@ The destination must be new. If a verified JDK 17 is already installed, set `JAV
 
 ### Node.js and Android SDK
 
-Provision **Node 24.21.0 and npm 11.19.0** to match the current packaging draft. Use the [official Node.js downloads](https://nodejs.org/en/download) or an existing version manager; verify downloaded tool archives against their published checksums. The repository's `.nvmrc` selects major version 24, so choosing the latest 24.x alone does not guarantee this exact baseline. If a different supported 24.x/npm version is used, record it as a separate experiment and update the packaging baseline deliberately.
+Provision **Node 24.21.0 and npm 11.19.0** to match the F-Droid recipe. Use the [official Node.js downloads](https://nodejs.org/en/download) or an existing version manager; verify downloaded tool archives against their published checksums. The repository's `.nvmrc` selects major version 24, so choosing the latest 24.x alone does not guarantee this exact baseline. If a different supported 24.x/npm version is used, record it as a separate experiment and update the packaging baseline deliberately.
 
 Download the Linux Android command-line tools from [Android Developers](https://developer.android.com/studio#command-tools), verify the listed SHA-256, and extract them so that `$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager` exists. Record the downloaded archive name, version and checksum. The `latest` directory name below is a local extraction path, not a pinned download version.
 
@@ -67,19 +67,19 @@ unset MYRABBIT_KEYSTORE_FILE MYRABBIT_KEYSTORE_PASSWORD MYRABBIT_KEY_ALIAS MYRAB
 sdkmanager --sdk_root="$ANDROID_HOME" --licenses
 sdkmanager --sdk_root="$ANDROID_HOME" \
   'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' \
-  'ndk;27.1.12297006' 'cmake;3.30.5'
+  'ndk;27.1.12297006' 'cmake;3.22.1' 'cmake;3.30.5'
 ```
 
-Accept SDK licenses interactively. JDK 17 matches the locked React Native toolchain request; the Debian 13 build is still pending execution. If you used an existing JDK installation, substitute its actual path above. Native dependencies may request additional CMake versions; record the exact requirement and installed package if this occurs. Keep host paths in the shell, outside tracked configuration. Initial npm, SDK, Gradle and Maven downloads require network access.
+Accept SDK licenses interactively. JDK 17 matches the locked React Native toolchain request. If you used an existing JDK installation, substitute its actual path above. Native dependencies may request additional CMake versions; record the exact requirement and installed package if this occurs. Keep host paths in the shell, outside tracked configuration. Initial npm, SDK, Gradle and Maven downloads require network access.
 
 ## 2. Check out the published source
 
 Clone into a new directory rather than copying `node_modules`, `android` or caches from macOS. Run the following from the directory where you want to create the checkout:
 
 ```sh
-git clone --branch v0.1.0 https://github.com/edison7500/myrabbit.git myrabbit-linux-v0.1.0
-cd myrabbit-linux-v0.1.0
-test "$(git rev-parse HEAD)" = 7e13d3c3abd287514d2eca803416922ad0fec069
+git clone --branch v0.1.2 https://github.com/edison7500/myrabbit.git myrabbit-linux-v0.1.2
+cd myrabbit-linux-v0.1.2
+test "$(git rev-parse HEAD)" = d7d74624117737e72c5e2da054ad69da16685ca7
 test -z "$(git status --porcelain)"
 test ! -d android
 test ! -d node_modules
@@ -87,7 +87,7 @@ mkdir -p artifacts/release-audit/linux-x86_64
 audit_dir="$PWD/artifacts/release-audit/linux-x86_64"
 ```
 
-The detached checkout is intentional. If a build needs source changes, preserve the failing log and patch separately, commit the fix on a branch, and rerun from a fresh checkout of that commit. Do not move the existing tag or present a modified-tree build as validation of v0.1.0.
+The detached checkout is intentional. If a build needs source changes, preserve the failing log and patch separately, commit the fix on a branch, and rerun from a fresh checkout of that commit. Do not move the existing tag or present a modified-tree build as validation of v0.1.2.
 
 ## 3. Record the environment and run project checks
 
@@ -126,19 +126,19 @@ npm run android:apk:unsigned 2>&1 | tee "$audit_dir/unsigned-build.log"
   --configuration releaseRuntimeClasspath --no-daemon --console=plain \
   2>&1 | tee "$audit_dir/release-runtime-dependencies.txt"
 "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging \
-  artifacts/android/MyRabbit-0.1.0-1-unsigned.apk > "$audit_dir/apk-badging.txt"
+  artifacts/android/MyRabbit-0.1.2-3-unsigned.apk > "$audit_dir/apk-badging.txt"
 "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions \
-  artifacts/android/MyRabbit-0.1.0-1-unsigned.apk > "$audit_dir/apk-permissions.txt"
-sha256sum artifacts/android/MyRabbit-0.1.0-1-unsigned.apk | tee "$audit_dir/apk-sha256.txt"
-cat artifacts/android/MyRabbit-0.1.0-1-unsigned.apk.build-info.json
+  artifacts/android/MyRabbit-0.1.2-3-unsigned.apk > "$audit_dir/apk-permissions.txt"
+sha256sum artifacts/android/MyRabbit-0.1.2-3-unsigned.apk | tee "$audit_dir/apk-sha256.txt"
+cat artifacts/android/MyRabbit-0.1.2-3-unsigned.apk.build-info.json
 test -z "$(git status --porcelain)"
 ```
 
-The build command generates `android/` with Expo prebuild, then uses its Gradle wrapper. Retain the generated `android/gradle/wrapper/gradle-wrapper.properties` with the audit evidence and check the wrapper version against the draft's Gradle 9.3.1 baseline. This does not provision the separate `gradle` executable expected by the F-Droid draft.
+The build command generates `android/` with Expo prebuild, then uses its Gradle wrapper. Retain the generated `android/gradle/wrapper/gradle-wrapper.properties` with the audit evidence and check the wrapper version against the recipe's Gradle 9.3.1 baseline. This does not provision the separate `gradle` executable expected by the F-Droid recipe.
 
 Inspect the evidence before marking this step passed:
 
-- Application ID `im.jiaxin.myrabbit`, version name `0.1.0`, version code `1`.
+- Application ID `im.jiaxin.myrabbit`, version name `0.1.2`, version code `3`.
 - `.build-info.json` has the expected full source commit, `workingTreeDirty: false`, `platform: linux` and `mode: unsigned`.
 - The APK is unsigned. `apksigner verify` must fail for lack of a signature; investigate any different failure. Keep the unsigned artifact for packaging, not installation.
 - Release permissions do not include external-storage read/write or system overlay. Compare remaining permissions with the [published APK record](RELEASE_STATUS.md#published-android-release).
@@ -150,20 +150,7 @@ If Gradle runs out of memory, record the failure and any local Gradle JVM/worker
 
 ## 5. Validate F-Droid packaging separately
 
-After the clean Linux build, follow the current [F-Droid submission guide](https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide/#test-the-metadata) to prepare a `fdroiddata` checkout and supported build environment. Use a separate review copy of [the disabled recipe](../fdroid/im.jiaxin.myrabbit.yml):
-
-1. Provision its exact toolchain using approved sources and pinned checksums. A host-installed Node or Gradle is not automatically available in the F-Droid environment.
-2. Replace the commit placeholder with the tested immutable hash and remove both disable reasons in the review copy.
-3. Review npm/native binaries, Expo `local-maven-repo` files, Maven artifacts, Hermes tooling and Gradle wrapper files. Use targeted deletion only for files proven unused. Assess permitted official prebuilt tools against the current [inclusion policy](https://f-droid.org/docs/Inclusion_Policy/).
-4. From the `fdroiddata` root, run:
-
-```sh
-fdroid rewritemeta im.jiaxin.myrabbit
-fdroid lint im.jiaxin.myrabbit
-fdroid build --test im.jiaxin.myrabbit:1
-```
-
-Record source-scanner and APK-scanner invocations/results explicitly using the installed fdroidserver version; a default build alone is not evidence that every optional scan ran. Preserve tool versions and logs. Configure and test tag-based update detection before submitting enabled metadata. See [packaging notes](../fdroid/README.md) for the remaining policy, licensing and submission work.
+Follow the [packaging instructions](../fdroid/README.md#validate-on-linux) with a separate `fdroiddata` checkout and the current [recipe](../fdroid/im.jiaxin.myrabbit.yml). The GitHub release tag supplies the application source. Keep packaging changes outside that release checkout. Record the source scan, APK scan and `fdroid build --test` result separately from the wrapper build above. See the [validation record](RELEASE_STATUS.md#f-droid-validation).
 
 ## Result to record
 

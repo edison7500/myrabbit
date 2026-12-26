@@ -169,7 +169,7 @@ For edge-to-edge iPhone Duo support, build with Xcode 27.1 or later. Select iPho
 
 The launch screen uses `assets/images/myrabbit-splash.png`, a separate transparent asset with continuous rounded corners inspired by the iOS 27 icon silhouette (a visual approximation, not an exported Apple mask). Its rabbit artwork is preserved from the original logo. The app icon keeps the square `myrabbit-logo.png` source so the OS can apply its own mask. After changing the launch asset, run Expo prebuild and rebuild the native app; Metro reloads and Expo Go do not verify the final launch screen.
 
-Android Studio and EAS Build are optional. For Android SDK command-line setup, local APK builds, signing, installation and the release checklist, see [Android releases and F-Droid](docs/ANDROID_RELEASE.md). To validate the published source on a separate Linux machine, follow [Linux x86_64 build validation](docs/LINUX_BUILD.md). An upstream GitHub release does not establish F-Droid acceptance.
+Android Studio and EAS Build are optional. For Android SDK command-line setup, APK builds, signing, installation and the release checklist, see [Android releases](docs/ANDROID_RELEASE.md). See [Linux x86_64 build validation](docs/LINUX_BUILD.md) for the upstream build and [F-Droid packaging](fdroid/README.md) for the pinned release recipe, scanner checks and unsigned build.
 
 ### iOS widgets
 

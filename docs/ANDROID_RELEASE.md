@@ -50,7 +50,7 @@ Artifacts, SHA-256 checksums and source/dirty-state `.build-info.json` sidecars 
 
 The config plugin clears Expo's default debug signing for release builds. Running Gradle directly without signing variables also produces an unsigned release, as required for F-Droid packaging.
 
-`package.json` sets `expo.autolinking.android.buildFromSource` to `[".*"]` so Expo Android modules use their source projects instead of npm-packaged precompiled AARs. The unused copies still exist in installed packages and need scanner handling before F-Droid acceptance. This setting does not rebuild every Maven dependency; React Native and Hermes artifacts require separate provenance review. App configuration disables Expo OTA updates and blocks the template's external-storage and overlay permissions. The explicit SecureStore plugin excludes its encrypted preferences from Android backup/transfer rules; confirm these in the final merged release manifest as well as generated sources.
+`package.json` sets `expo.autolinking.android.buildFromSource` to `[".*"]` so Expo Android modules use their source projects instead of npm-packaged precompiled AARs. The F-Droid recipe removes unused local Maven copies from its disposable checkout. This setting does not rebuild every Maven dependency; React Native and Hermes artifacts require separate provenance review. App configuration disables Expo OTA updates and blocks the template's external-storage and overlay permissions. The explicit SecureStore plugin excludes its encrypted preferences from Android backup/transfer rules; confirm these in the final merged release manifest as well as generated sources.
 
 ## APK size and device compatibility
 
@@ -114,18 +114,18 @@ Record device model, Android version, source commit, APK SHA-256, signing certif
 
 ## F-Droid preparation
 
-Read the current [inclusion policy](https://f-droid.org/docs/Inclusion_Policy/), [submission guide](https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide/), [metadata reference](https://f-droid.org/docs/Build_Metadata_Reference/) and [anti-features](https://f-droid.org/docs/Anti-Features/). Check the policy's active-development requirement (normally three months, with documented exceptions) before requesting inclusion.
+Read the current [inclusion policy](https://f-droid.org/docs/Inclusion_Policy/), [submission guide](https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide/), [metadata reference](https://f-droid.org/docs/Build_Metadata_Reference/) and [anti-features](https://f-droid.org/docs/Anti-Features/). Check the policy's active-development requirement (normally six months in public, with documented exceptions) before requesting inclusion.
 
-Upstream listing text, icon, version-code changelog and [Android phone screenshots](../fastlane/README.md#phone-screenshots) live in `fastlane/metadata/android/en-US/`. Fastlane itself is not needed. Refresh the numbered PNGs under `images/phoneScreenshots/` using Android and non-sensitive sample data. The draft build recipe is in [`fdroid/im.jiaxin.myrabbit.yml`](../fdroid/im.jiaxin.myrabbit.yml). It is disabled and has not passed `fdroid build`; it must be completed in `fdroiddata` before submission. Listing metadata and the F-Droid build recipe serve different purposes.
+Upstream listing text, icon, version-code changelog and [Android phone screenshots](../fastlane/README.md#phone-screenshots) live in `fastlane/metadata/android/en-US/`. Fastlane itself is not needed. Refresh the numbered PNGs under `images/phoneScreenshots/` using Android and non-sensitive sample data. The [F-Droid recipe](../fdroid/im.jiaxin.myrabbit.yml) pins v0.1.2 (version code 3). See [packaging instructions](../fdroid/README.md) and [validation results](RELEASE_STATUS.md#f-droid-validation).
 
-Before enabling the recipe:
+Before submission:
 
 1. The source and v0.1.0 tag are public. Complete the remaining tracked-file/history secret review and confirm app, artwork and dependency redistribution licenses, retaining Expo and other third-party notices. `package.json`'s `private` flag only prevents npm publication; it does not control GitHub visibility.
 2. Follow the [Linux x86_64 guide](LINUX_BUILD.md) to build the release tag from a fresh checkout with locked dependencies and recorded toolchain versions. Then validate the F-Droid recipe in its own environment, including toolchain provisioning and Gradle invocation. Record native dependency resolution and review dependency verification metadata before adopting it. Local source buildability and byte-for-byte reproducibility are separate checks.
 3. Run F-Droid source and APK scanners. Review transitive Android/Maven dependencies and prebuilt npm/native binaries, including React Native/Hermes, rather than relying solely on npm license fields. Resolve findings individually; do not add blanket `scanignore` rules.
 4. Verify that the release has no dependency on proprietary build services, Google Play Services, proprietary tracking or ad SDKs. Review release permissions, network behavior, any remote-code update mechanism and the need for anti-feature disclosures. Viewing Rybbit analytics alone does not establish that the client tracks its own users.
 5. Confirm all needed operations work with a self-hosted server, without a mandatory hosted service or build-time API key. Users supply their own Rybbit API keys at runtime; F-Droid must not need a private account/key to build.
-6. In a local review copy, replace the commit placeholder and remove the draft disable reasons, then run `fdroid rewritemeta im.jiaxin.myrabbit`, `fdroid lint im.jiaxin.myrabbit` and a clean `fdroid build --test im.jiaxin.myrabbit:1` in the F-Droid environment. Only submit enabled metadata after resolving build/scanner findings and finishing update detection. An RFP is an alternative if packaging assistance is needed.
+6. Repeat the [F-Droid checks](../fdroid/README.md#validate-on-linux) for the exact recipe and release, including tag detection, source and binary scans, and a clean build. Confirm the recipe works in the official environment before submitting it.
 
 For a local inventory of the installed npm dependency tree, generate a CycloneDX SBOM after `npm ci`:
 
@@ -138,17 +138,18 @@ This inventory is platform-dependent and does not include Android's resolved Mav
 
 ## Release and packaging gates
 
-Status reviewed on **2026-10-26**. Completed publication tasks and pending verification are tracked separately:
+The initial release checklist includes the [v0.1.2 packaging checks](RELEASE_STATUS.md#f-droid-validation) from **2026-12-26**.
 
 - [x] Publish source and `v0.1.0` at `7e13d3c3abd287514d2eca803416922ad0fec069`.
 - [x] Publish a signed Android APK, SHA-256 checksum and release notes on GitHub.
 - [x] Verify the matching local APK's hash, application ID, version, release signature and permissions; see [release status](RELEASE_STATUS.md). A fresh remote download was not verified.
-- [ ] Repeat `npm ci`, `npm test`, `npm run typecheck`, `npm run lint`, and `npm run export` on Linux x86_64.
-- [ ] Complete the clean Linux unsigned release build and dependency/provenance review; retain source commit and logs.
+- [x] Run locked npm installation, tests, typecheck, lint and export on Linux x86_64. The skipped Ruby test passed on macOS.
+- [x] Build the unsigned v0.1.2 universal APK using F-Droid on Linux and retain the scan logs and release dependency tree.
+- [ ] Complete dependency and provenance review.
 - [ ] Complete and attach the physical-device acceptance record above.
 - [ ] Finalize MIT/asset attribution, README installation instructions, privacy documentation, listing metadata and screenshots.
 - [ ] Confirm release-key backup/recovery and the F-Droid signing strategy; publish the certificate fingerprint with the release and verify a downloaded APK.
-- [ ] Complete the F-Droid build recipe and submit one RFP or `fdroiddata` merge request; record its URL.
+- [ ] Verify the recipe in the official environment, resolve outstanding policy questions and record the URL of the submission.
 - [ ] Track maintainer feedback, official build success and the public F-Droid app URL separately from upstream release completion.
 
 For future releases, build from a clean committed tree, record the tested commit, and tag that commit. Keep existing published tags unchanged. F-Droid publication requires its own review and build results. Google Play distribution, Android widgets and future developer-verification changes are outside this release.

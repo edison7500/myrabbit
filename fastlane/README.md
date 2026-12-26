@@ -1,6 +1,6 @@
 # Android listing metadata
 
-F-Droid can read `metadata/android/en-US/` from this directory without installing Fastlane. The v0.1.2 release changes Android packaging and retains the [v0.1.1 screenshots](https://github.com/edison7500/myrabbit/releases/tag/v0.1.1). F-Droid build validation and acceptance remain pending. See the [release status](../docs/RELEASE_STATUS.md).
+F-Droid can read `metadata/android/en-US/` from this directory without installing Fastlane. The v0.1.2 release changes Android packaging and retains the [v0.1.1 screenshots](https://github.com/edison7500/myrabbit/releases/tag/v0.1.1). The [local F-Droid build](../docs/RELEASE_STATUS.md#f-droid-validation) passed. Official inclusion remains pending.
 
 - `title.txt`: application title.
 - `short_description.txt`: fewer than 80 characters, without a trailing full stop.
