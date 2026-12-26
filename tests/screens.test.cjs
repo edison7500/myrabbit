@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const React = require('react');
 const { create, act } = require('react-test-renderer');
 const createLoader = require('./load-source.cjs');
+const { mocks: trendMocks, chartPaths, positions } = require('./trend-host.cjs');
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const originalFetch = global.fetch;
 const { lightColors: colors } = createLoader()('src/constants/theme.ts');
@@ -21,12 +22,12 @@ native.FlatList = ({ data = [], renderItem, ListHeaderComponent, ListEmptyCompon
     data.length ? null : slot(ListEmptyComponent),
     slot(ListFooterComponent));
 const Picker = Object.assign(({ children, ...props }) => React.createElement('Picker', props, children), { Item: 'PickerItem' });
-const icons = Object.fromEntries(['Users', 'Repeat2', 'Layers', 'CornerUpLeft', 'Timer', 'CalendarDays', 'ChartSpline', 'ChevronDown', 'ChevronRight', 'Globe', 'Link2', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Eye', 'EyeOff', 'ShieldCheck', 'Maximize2', 'Minimize2', 'FileText', 'Laptop', 'MousePointerClick', 'ChartNoAxesColumn', 'X', 'AppWindow', 'ArrowUpRight', 'Bot', 'Circle', 'CircleDot', 'Code2', 'Compass', 'Cpu', 'Flame', 'Gamepad2', 'Grid2X2', 'Mail', 'MessagesSquare', 'Monitor', 'MonitorSmartphone', 'Orbit', 'Play', 'Rss', 'ScanLine', 'Search', 'Shield', 'Smartphone', 'Tablet', 'Terminal', 'Tv', 'Watch'].map(name => [name, name]));
+const icons = Object.fromEntries(['ZoomIn', 'ZoomOut', 'RotateCcw', 'ChevronLeft', 'Users', 'Repeat2', 'Layers', 'CornerUpLeft', 'Timer', 'CalendarDays', 'ChartSpline', 'ChevronDown', 'ChevronRight', 'Globe', 'Link2', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Eye', 'EyeOff', 'ShieldCheck', 'Maximize2', 'Minimize2', 'FileText', 'Laptop', 'MousePointerClick', 'ChartNoAxesColumn', 'X', 'AppWindow', 'ArrowUpRight', 'Bot', 'Circle', 'CircleDot', 'Code2', 'Compass', 'Cpu', 'Flame', 'Gamepad2', 'Grid2X2', 'Mail', 'MessagesSquare', 'Monitor', 'MonitorSmartphone', 'Orbit', 'Play', 'Rss', 'ScanLine', 'Search', 'Shield', 'Smartphone', 'Tablet', 'Terminal', 'Tv', 'Watch'].map(name => [name, name]));
 Object.assign(icons, { History: 'History', Sparkles: 'Sparkles' });
 let exploreHeaderOptions = {};
 const headerNavigation = { setOptions: options => { exploreHeaderOptions = { ...exploreHeaderOptions, ...options }; } };
 const Link = ({ children, ...props }) => React.createElement('Link', props, children);
-const baseMocks = { 'react-native': native, 'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', SafeAreaProvider: 'SafeAreaProvider', useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }, 'lucide-react-native': icons,
+const baseMocks = { ...trendMocks, 'react-native': native, 'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', SafeAreaProvider: 'SafeAreaProvider', useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }, 'lucide-react-native': icons,
   'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' }, useReducedMotion: () => false },
   'expo-status-bar': { StatusBar: 'StatusBar' },
   'expo-image': { Image: 'Image' },
@@ -427,8 +428,9 @@ test('traffic chart redraws to its available width and shows intermediate time l
   let tree;
   await act(async () => { tree = create(React.createElement(TrendChart, { points, bucket: 'hour', series: visitorsSeries, height: 140, accessibilityLabel: 'Visitors trend' })); });
   await act(async () => { tree.root.findAllByType('View').find(node => node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 640 } } }); });
-  assert.equal(tree.root.findByType('Svg').props.viewBox, '0 0 640 140');
-  assert.match(tree.root.findAllByType('Path').find(node => node.props.stroke).props.d, /L 640\.00 /);
+  assert.equal(tree.root.findByType('Svg').props.width, 640);
+  assert.equal(tree.root.findByType('Svg').props.height, 140);
+  assert.equal(positions(chartPaths(tree).find(node => node.stroke).d).at(-1).x, 640);
   assert.match(text(tree.toJSON()), /00:00.*03:00.*06:00.*08:00.*11:00/);
   await act(async () => tree.unmount());
 });
@@ -558,16 +560,15 @@ test('Visitors fills the current series and draws a neutral solid comparison on 
   const { TrendChart, visitorsSeries } = createLoader(baseMocks)('src/features/overview/traffic-chart.tsx');
   const points = [{ time: '2026-01-02 00:00:00', users: 5, pageviews: 8 }, { time: '2026-01-02 01:00:00', users: 10, pageviews: 12 }];
   let tree; await act(async () => { tree = create(React.createElement(TrendChart, { points, bucket: 'hour', series: visitorsSeries, comparisonValues: [20, 4], comparisonLabel: 'Yesterday', accessibilityLabel: 'Visitors trend' })); });
-  const paths = tree.root.findAllByType('Path');
-  assert.equal(paths.length, 3);
-  assert.match(paths[0].props.fill, /^url\(#/);
-  assert.match(paths[0].props.d, / Z$/);
-  assert.equal(paths[1].props.stroke, colors.chartComparison);
-  assert.equal(paths[1].props.strokeDasharray, undefined);
-  assert.equal(paths[2].props.stroke, colors.accent);
-  assert.match(paths[1].props.d, /^M 0\.00 8\.00/);
+  const paths = chartPaths(tree);
+  assert.ok(paths.some(node => node.fill.startsWith('url(#') && node.d.endsWith('Z')));
+  const strokes = paths.filter(node => node.stroke);
+  assert.deepEqual(strokes.map(node => node.stroke), [colors.chartComparison, colors.accent]);
+  assert.equal(strokes[0]['stroke-dasharray'], undefined);
+  assert.deepEqual(positions(strokes[0].d)[0], { x: 0, y: 8 });
+  assert.equal(positions(strokes[1].d)[1].y, 66);
   assert.match(text(tree.toJSON()), /Yesterday/);
-  assert.doesNotMatch(paths[1].props.d, /NaN/);
+  assert.doesNotMatch(strokes[0].d, /NaN/);
   await act(async () => tree.unmount());
 });
 
@@ -582,15 +583,13 @@ test('Visitors keeps future buckets on the axis but only draws an unfilled dashe
   let tree; await act(async () => { tree = create(React.createElement(TrendChart, {
     points, bucket: 'hour', timeZone: 'Asia/Hong_Kong', series: visitorsSeries, accessibilityLabel: 'Visitors trend',
   })); });
-  const paths = tree.root.findAllByType('Path');
-  const solid = paths.find(node => node.props.stroke && !node.props.strokeDasharray);
-  const future = paths.find(node => node.props.strokeDasharray);
-  assert.match(solid.props.d, /L 106\.67 /);
-  assert.doesNotMatch(solid.props.d, /213\.33/);
-  assert.match(future.props.d, /^M 106\.67 .* L 213\.33 /);
-  assert.doesNotMatch(future.props.d, /320\.00/);
-  assert.equal(future.props.fill, 'none');
-  assert.doesNotMatch(paths[0].props.d, /213\.33/);
+  const paths = chartPaths(tree);
+  const solid = paths.find(node => node.stroke && !node['stroke-dasharray']);
+  const future = paths.find(node => node['stroke-dasharray']);
+  assert.deepEqual(positions(solid.d).map(p => p.x), [0, 106.67]);
+  assert.deepEqual(positions(future.d).map(p => p.x), [106.67, 213.33]);
+  assert.equal(future.fill, 'none');
+  assert.ok(positions(paths.find(p => p.fill.startsWith('url(')).d).every(p => p.x <= 106.67));
   assert.match(text(tree.toJSON()), /03:00/);
   await act(async () => tree.unmount());
 });
@@ -618,12 +617,12 @@ test('Today at 21:30 +08 draws the 21–22 bucket dashed on a fixed 0–24 axis'
     points, bucket: 'hour', fullDay: true, timeZone: 'Asia/Hong_Kong', series: visitorsSeries, accessibilityLabel: 'Visitors trend',
   })); });
   t.after(async () => { await act(async () => tree.unmount()); });
-  const paths = tree.root.findAllByType('Path');
-  const dashed = paths.find(node => node.props.strokeDasharray);
-  const solid = paths.find(node => node.props.stroke && !node.props.strokeDasharray);
-  assert.match(dashed.props.d, /^M 280\.00 .* L 293\.33 /);
-  assert.match(solid.props.d, / L 280\.00 [\d.]+$/);
-  assert.doesNotMatch(paths[0].props.d, /293\.33/);
+  const paths = chartPaths(tree);
+  const dashed = paths.find(node => node['stroke-dasharray']);
+  const solid = paths.find(node => node.stroke && !node['stroke-dasharray']);
+  assert.deepEqual(positions(dashed.d).map(p => p.x), [280, 293.33]);
+  assert.equal(positions(solid.d).at(-1).x, 280);
+  assert.ok(positions(paths.find(p => p.fill.startsWith('url(')).d).every(p => p.x <= 280));
   assert.match(text(tree.toJSON()), /00:00.*06:00.*12:00.*18:00.*24:00/);
 });
 
@@ -636,9 +635,9 @@ test('Today at 01:00 keeps the full axis and full Yesterday comparison even with
     points, comparisonPoints, comparisonLabel: 'Yesterday', bucket: 'hour', fullDay: true, timeZone: 'Asia/Hong_Kong', series: visitorsSeries, accessibilityLabel: 'Visitors trend',
   })); });
   t.after(async () => { await act(async () => tree.unmount()); });
-  const paths = tree.root.findAllByType('Path');
-  assert.match(paths.find(node => node.props.strokeDasharray).props.d, /^M 13\.33 .* L 26\.67 /);
-  assert.match(paths.find(node => node.props.stroke === colors.chartComparison).props.d, / L 320\.00 [\d.]+$/);
+  const paths = chartPaths(tree);
+  assert.deepEqual(positions(paths.find(node => node['stroke-dasharray']).d).map(p => p.x), [13.33, 26.67]);
+  assert.equal(positions(paths.find(node => node.stroke === colors.chartComparison).d).at(-1).x, 320);
   assert.match(text(tree.toJSON()), /00:00.*24:00.*Yesterday/);
   await act(async () => { tree.root.findAllByType('View').find(node => node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 640 } } }); });
   assert.match(text(tree.toJSON()), /00:00.*03:00.*06:00.*09:00.*12:00.*15:00.*18:00.*21:00.*24:00/);
@@ -759,11 +758,11 @@ test('an Explore traffic failure keeps Referrers usable and can be retried indep
   await act(async () => { await button(tree, 'Try chart again').props.onPress(); });
   assert.doesNotMatch(text(tree.toJSON()), /Chart unavailable/);
   assert.ok(tree.root.findAllByProps({ accessibilityLabel: 'Traffic trend with 1 time buckets' }).some(node => node.props.accessibilityRole === 'image'));
-  const paths = tree.root.findAllByType('Path');
-  const solid = paths.filter(node => node.props.stroke && !node.props.strokeDasharray);
-  assert.equal(solid.length, 2); assert.notEqual(solid[0].props.stroke, solid[1].props.stroke);
+  const paths = chartPaths(tree);
+  const solid = paths.filter(node => node.stroke && !node['stroke-dasharray']);
+  assert.equal(solid.length, 2); assert.notEqual(solid[0].stroke, solid[1].stroke);
   assert.match(text(tree.toJSON()), /00:00.*24:00/);
-  for (const path of paths) assert.doesNotMatch(path.props.d, /NaN/);
+  for (const path of paths) assert.doesNotMatch(path.d, /NaN/);
   await act(async () => tree.unmount());
 });
 
@@ -829,8 +828,8 @@ test('Traffic detail shows both real series and follows the shared date range', 
   assert.equal(tree.root.findByProps({ accessibilityLabel: 'Loading traffic…' }).props.accessibilityRole, 'progressbar');
   assert.equal(requests[0].context.siteId, 'site-1');
   await act(async () => { pending[0].resolve(points); });
-  assert.equal(tree.root.findAllByType('Path').filter(node => node.props.stroke && !node.props.strokeDasharray).length, 2);
-  assert.equal(tree.root.findAllByType('Path').filter(node => node.props.strokeDasharray).length, 2);
+  assert.equal(chartPaths(tree).filter(node => node.stroke && !node['stroke-dasharray']).length, 2);
+  assert.equal(chartPaths(tree).filter(node => node['stroke-dasharray']).length, 2);
   assert.match(text(tree.toJSON()), /00:00.*24:00/);
   assert.ok(tree.root.findByProps({ accessibilityLabel: 'Traffic trend with 2 time buckets' }));
   await act(async () => { datePicker(tree).props.onValueChange('last-7-days'); });
@@ -843,7 +842,7 @@ test('Traffic detail shows both real series and follows the shared date range', 
   assert.match(text(tree.toJSON()), /Traffic unavailable/);
   await act(async () => { button(tree, 'Try again').props.onPress(); });
   await act(async () => { pending[3].resolve(points); });
-  assert.equal(tree.root.findAllByType('Path').filter(node => node.props.stroke).length, 2);
+  assert.equal(chartPaths(tree).filter(node => node.stroke).length, 2);
   await act(async () => tree.unmount());
   assert.equal(requests[1].signal.aborted, true);
 });
@@ -873,7 +872,7 @@ test('Explore and Traffic details show complete calendar axes even when the serv
       const labels = chart.findAllByType('Text').map(node => text(node)).filter(label => /^\d{2}[:\-]\d{2}$/.test(label));
       assert.equal(labels[0], first, `${Component.name} ${preset} starts at the period boundary`);
       assert.equal(labels.at(-1), last, `${Component.name} ${preset} ends at the period boundary`);
-      assert.equal(chart.findAllByType('Path').filter(node => node.props.strokeDasharray).length, 2);
+      assert.equal(chartPaths({ root: chart }).filter(node => node['stroke-dasharray']).length, 2);
       await act(async () => tree.unmount());
     }
   }

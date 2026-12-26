@@ -1,8 +1,10 @@
 import { useLanguage } from '@/stores/language';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { useTheme } from '@/stores/theme';
-import Svg, { Circle, Defs, LinearGradient, Line, Path, Stop } from 'react-native-svg';
-import { useId, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { TrendPlot } from './trend-plot';
+import { TrendGestures, TrendZoom } from './trend-gestures';
+import { trendOptions, type TrendWindow } from './trend-options';
 import { Pressable, Text, View } from 'react-native';
 import { buildAnalyticsQuery, type AnalyticsBucket, type AnalyticsDateRange } from '@/api/rybbit/date-range';
 import type { TrafficPoint, OverviewMetric } from '@/api/rybbit/client';
@@ -77,29 +79,6 @@ export function calendarChartPoints(points: TrafficPoint[], range: AnalyticsDate
   });
 }
 
-function coordinates(values: number[], maximum: number, width: number, height: number) {
-  return values.map((value, index) => ({
-    x: values.length === 1 ? width / 2 : (index / (values.length - 1)) * width,
-    y: height - (value / maximum) * (height - 16) - 8,
-  }));
-}
-
-function path(points: { x: number; y: number }[]) {
-  return points.map((point, index) => `${index ? 'L' : 'M'} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`).join(' ');
-}
-
-function comparisonPath(values: (number | null)[], maximum: number, width: number, height: number) {
-  const positions = coordinates(values.map(value => value ?? 0), maximum, width, height);
-  let drawing = false;
-  return values.map((value, index) => {
-    if (value === null) { drawing = false; return ''; }
-    const position = positions[index];
-    const command = drawing ? 'L' : 'M';
-    drawing = true;
-    return `${command} ${position.x.toFixed(2)} ${position.y.toFixed(2)}`;
-  }).filter(Boolean).join(' ');
-}
-
 function timeLabel(value: string, bucket: AnalyticsBucket) {
   if (bucket === 'minute' || bucket === 'hour') return value.slice(11, 16);
   if (bucket === 'month') return value.slice(0, 7);
@@ -136,22 +115,56 @@ export function TrendChart({ points: sourcePoints, bucket, series, accessibility
   // the extra comparison row after selection, before allocating plot space.
   const height = availableHeight === undefined ? requestedHeight : Math.max(80, availableHeight - detailsHeight - spacing.sm);
   const [selection, setSelection] = useState<number | null>(null);
-  const gradientId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const now = new Date();
-  const calendar = dateRange && timeZone && bucket === 'day' ? calendarChartPoints(sourcePoints, dateRange, timeZone, now) : null;
-  const points = calendar ?? sourcePoints;
-  const day = (fullDay || dateRange?.preset === 'today') && timeZone && bucket === 'hour' ? dailyChartData(points, comparisonPoints, timeZone, now, series[0]?.metric) : null;
-  const count = day ? 25 : points.length;
-  const elapsedCount = day?.elapsedCount ?? (timeZone ? chartElapsedCount(points, bucket, timeZone, now) : points.length);
-  const previousValues = day?.comparisonValues ?? comparisonValues;
-  const values = series.map(item => ({ ...item, color: item.color ?? (item.metric === 'pageviews' ? colors.chartSecondary : colors.accent), values: day?.values[item.metric] ?? points.map(point => point[item.metric] ?? 0) }));
-  const maximum = Math.max(1, ...values.flatMap(line => line.values.slice(0, elapsedCount + 1)), ...(previousValues ?? []).filter((value): value is number => value !== null));
-  const lines = values.map(item => ({ ...item, points: coordinates(item.values, maximum, width, height) }));
-  const previousPath = previousValues?.length === count ? comparisonPath(previousValues, maximum, width, height) : '';
+  const [zoomRange, setZoomRange] = useState<TrendWindow | null>(null);
+  const [showTip, setShowTip] = useState(false);
+  useEffect(() => {
+    if (!showTip) return;
+    const timer = setTimeout(() => setShowTip(false), 2400);
+    return () => clearTimeout(timer);
+  }, [selection, showTip]);
+
+  // Keep date conversion and the ECharts model stable while scrubbing.
+  const minute = Math.floor(new Date().getTime() / 60_000);
+  const { points, day, count, elapsedCount, previousValues, lines } = useMemo(() => {
+    const now = new Date(minute * 60_000);
+    const calendar = dateRange && timeZone && bucket === 'day' ? calendarChartPoints(sourcePoints, dateRange, timeZone, now) : null;
+    const points = calendar ?? sourcePoints;
+    const day = (fullDay || dateRange?.preset === 'today') && timeZone && bucket === 'hour'
+      ? dailyChartData(points, comparisonPoints, timeZone, now, series[0]?.metric) : null;
+    const count = day ? 25 : points.length;
+    const elapsedCount = day?.elapsedCount ?? (timeZone ? chartElapsedCount(points, bucket, timeZone, now) : points.length);
+    const previous = day?.comparisonValues ?? comparisonValues;
+    const previousValues = previous?.length === count && previous.some(value => value !== null) ? previous : undefined;
+    const lines = series.map(item => ({
+      ...item, color: item.color ?? (item.metric === 'pageviews' ? colors.chartSecondary : colors.accent),
+      values: day?.values[item.metric] ?? points.map(point => point[item.metric] ?? 0),
+    }));
+    return { points, day, count, elapsedCount, previousValues, lines };
+  }, [minute, dateRange, timeZone, bucket, sourcePoints, fullDay, comparisonPoints, series, comparisonValues, colors]);
+
+  const zoomable = interactive && availableHeight !== undefined && count > 2;
+  const last = Math.min(count - 1, elapsedCount);
+  // At the right edge retain the segment into the current bucket, even
+  // when most of today's axis is still in the future.
+  const maxStart = Math.max(0, last - 1);
+  const end = zoomable && zoomRange ? Math.min(zoomRange.end, count - 1) : count - 1;
+  const start = zoomable && zoomRange ? Math.min(zoomRange.start, end - 1, maxStart) : 0;
+  const zoom = zoomable ? {
+    range: { start, end }, count, maxStart,
+    onZoom: (next: TrendWindow) => {
+      if (next.start === start && next.end === end) return;
+      setZoomRange(next);
+      setShowTip(false);
+      setSelection(current => current !== null && current >= next.start && current <= next.end ? current : null);
+    },
+  } : undefined;
+  const { option, maximum } = useMemo(() => trendOptions(lines, previousValues, elapsedCount, { start, end }, colors),
+    [lines, previousValues, elapsedCount, start, end, colors]);
   const maximumTicks = Math.min(13, Math.max(2, Math.floor(width / 56)));
-  const ticks = chartTickIndexes(count, day ? [13, 9, 7, 5, 4, 3, 2].find(value => value <= maximumTicks) : maximumTicks);
-  const firstSelectable = day ? 1 : 0;
-  const lastSelectable = Math.min(count - 1, elapsedCount);
+  const ticks = chartTickIndexes(end - start + 1, day && end - start === 24
+    ? [13, 9, 7, 5, 4, 3, 2].find(value => value <= maximumTicks) : maximumTicks).map(i => i + start);
+  const firstSelectable = Math.max(start, day ? 1 : 0);
+  const lastSelectable = Math.min(end, last);
   const canInspect = interactive && lastSelectable >= firstSelectable;
   const selectedIndex = selection === null || !Number.isFinite(selection) || !canInspect ? null : Math.max(firstSelectable, Math.min(lastSelectable, selection));
   const selectedTime = selectedIndex === null ? '' : day
@@ -177,65 +190,62 @@ export function TrendChart({ points: sourcePoints, bucket, series, accessibility
       }
     },
   } : {};
-  const drawing = <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} accessible={false} pointerEvents="none">
-      <Defs>{lines.filter(line => line.fill).map(line => <LinearGradient key={line.metric} id={`${gradientId}-${line.metric}`} x1="0" y1="0" x2="0" y2="1">
-        <Stop offset="0" stopColor={line.color} stopOpacity={0.22} />
-        <Stop offset="1" stopColor={line.color} stopOpacity={0} />
-      </LinearGradient>)}</Defs>
-      {[0.25, 0.5, 0.75].map(position => <Line key={position} x1="0" x2={width} y1={height * position} y2={height * position} stroke={colors.border} strokeOpacity={0.45} strokeWidth="1" strokeDasharray="3 5" />)}
-      {lines.map(line => {
-        const elapsed = line.points.slice(0, elapsedCount);
-        const first = elapsed[0];
-        const last = elapsed.at(-1);
-        return line.fill && elapsed.length > 1 && first && last ? <Path key={line.metric}
-          d={`${path(elapsed)} L ${last.x.toFixed(2)} ${height - 8} L ${first.x.toFixed(2)} ${height - 8} Z`}
-          fill={`url(#${gradientId}-${line.metric})`} /> : null;
-      })}
-      {previousPath ? <Path d={previousPath} fill="none" stroke={colors.chartComparison} strokeOpacity={0.55} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /> : null}
-      {lines.map(line => <Path key={line.metric} d={path(line.points.slice(0, elapsedCount))} fill="none" stroke={line.color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />)}
-      {elapsedCount > 0 && elapsedCount < count ? lines.map(line => <Path key={line.metric}
-        d={path(line.points.slice(elapsedCount - 1, elapsedCount + 1))} fill="none" stroke={line.color}
-        strokeWidth="2.5" strokeDasharray="4 5" strokeLinecap="butt" strokeLinejoin="round" />) : null}
-      {elapsedCount === 1 || (calendar && elapsedCount === 0) ? lines.map(line => <Circle key={line.metric} cx={line.points[0].x} cy={line.points[0].y} r="4" fill={line.color} />) : null}
-      {selectedIndex !== null ? <>
-        <Line x1={lines[0]?.points[selectedIndex].x} x2={lines[0]?.points[selectedIndex].x} y1={0} y2={height} stroke={colors.muted} strokeWidth={1} strokeDasharray="3 4" />
-        {lines.map(line => <Circle key={line.metric} cx={line.points[selectedIndex].x} cy={line.points[selectedIndex].y} r={5} fill={line.color} stroke={colors.surface} strokeWidth={2} />)}
-      </> : null}
-    </Svg>;
+  function inspect(x: number) {
+    if (!Number.isFinite(x)) return;
+    setSelection(Math.max(firstSelectable, Math.min(lastSelectable, start + Math.round(x / width * (end - start)))));
+    setShowTip(true);
+  }
+  const cursor = selectedIndex === null || start === end ? width / 2 : width * (selectedIndex - start) / (end - start);
+  const comparison = selectedIndex !== null && previousValues?.[selectedIndex] != null && comparisonLabel
+    ? `${comparisonLabel}: ${formatMetricValue(previousValues[selectedIndex], series[0].metric, language)}` : null;
+  const drawing = <View pointerEvents="none" aria-hidden style={{ height }}>
+    {count > 0 ? <TrendPlot width={width} height={height} option={option} /> : null}
+    {selectedIndex !== null ? <>
+      <View style={[styles.cursor, { left: cursor }]} />
+      {lines.map(line => <View key={line.metric} style={[styles.marker, { backgroundColor: line.color, left: cursor - 5,
+        top: height - 13 - line.values[selectedIndex] / maximum * (height - 16) }]} />)}
+      {showTip ? <View style={[styles.tip, cursor > width / 2 ? { left: 4 } : { right: 4 }]}>
+        <Text numberOfLines={3} style={styles.inspectionText}>{selectedSummary}</Text>
+        {comparison ? <Text numberOfLines={1} style={styles.axisText}>{comparison}</Text> : null}
+      </View> : null}
+    </> : null}
+  </View>;
   return <View {...keyboardProps} style={styles.chart}
     onLayout={event => setWidth(Math.max(1, event.nativeEvent.layout.width))}>
-    {canInspect ? <Pressable accessibilityRole="adjustable" accessibilityLabel={accessibilityLabel}
-      accessibilityHint={process.env.EXPO_OS === 'web' ? text('Click the chart or use arrow keys to inspect a time bucket.', '点击图表或使用方向键查看时段。') : text('Tap the chart to inspect a time bucket. Swipe up or down to move between buckets.', '轻点图表查看时段。向上或向下滑动切换时段。')}
-      accessibilityValue={{ min: firstSelectable, max: lastSelectable, now: selectedIndex ?? firstSelectable, text: selectedSummary || text('Choose a time bucket', '选择时段') }}
-      aria-valuemin={firstSelectable} aria-valuemax={lastSelectable} aria-valuenow={selectedIndex ?? firstSelectable}
-      aria-valuetext={selectedSummary || text('Choose a time bucket', '选择时段')}
-      accessibilityActions={[{ name: 'increment', label: text('Next time bucket', '下一个时段') }, { name: 'decrement', label: text('Previous time bucket', '上一个时段') }]}
-      onAccessibilityAction={({ nativeEvent }) => {
-        if (nativeEvent.actionName === 'increment' || nativeEvent.actionName === 'decrement') {
-          moveSelection(nativeEvent.actionName === 'increment' ? 1 : -1);
-        }
-      }}
-      onPress={event => {
-        // Web click/keyboard activation does not supply RN's locationX.
-        // SVG ignores pointer events so offsetX uses the chart's own bounds.
-        const nativeEvent = event.nativeEvent as { locationX?: number; offsetX?: number };
-        const x = nativeEvent.locationX ?? nativeEvent.offsetX;
-        setSelection(typeof x === 'number' && Number.isFinite(x)
-          ? Math.max(firstSelectable, Math.min(lastSelectable, Math.round(x / width * (count - 1))))
-          : selectedIndex ?? firstSelectable);
-      }}>
-      {drawing}
-    </Pressable> : <View accessibilityRole="image" accessibilityLabel={accessibilityLabel}>{drawing}</View>}
+    {canInspect ? <TrendGestures width={width} onInspect={inspect} zoom={zoom}>
+      <Pressable accessibilityRole="adjustable" accessibilityLabel={accessibilityLabel}
+        accessibilityHint={process.env.EXPO_OS === 'web' ? text('Click the chart or use arrow keys to inspect a time bucket.', '点击图表或使用方向键查看时段。') : text('Tap the chart to inspect a time bucket. Swipe up or down to move between buckets.', '轻点图表查看时段。向上或向下滑动切换时段。')}
+        accessibilityValue={{ min: firstSelectable, max: lastSelectable, now: selectedIndex ?? firstSelectable, text: selectedSummary || text('Choose a time bucket', '选择时段') }}
+        aria-valuemin={firstSelectable} aria-valuemax={lastSelectable} aria-valuenow={selectedIndex ?? firstSelectable}
+        aria-valuetext={selectedSummary || text('Choose a time bucket', '选择时段')}
+        accessibilityActions={[{ name: 'increment', label: text('Next time bucket', '下一个时段') }, { name: 'decrement', label: text('Previous time bucket', '上一个时段') }]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (nativeEvent.actionName === 'increment' || nativeEvent.actionName === 'decrement') {
+            moveSelection(nativeEvent.actionName === 'increment' ? 1 : -1);
+          }
+        }}
+        onPress={event => {
+          // Web click/keyboard activation does not supply RN's locationX.
+          // SVG ignores pointer events so offsetX uses the chart's own bounds.
+          const nativeEvent = event.nativeEvent as { locationX?: number; offsetX?: number };
+          const x = nativeEvent.locationX ?? nativeEvent.offsetX;
+          if (typeof x === 'number' && Number.isFinite(x)) inspect(x);
+          else setSelection(selectedIndex ?? firstSelectable);
+        }}>
+        {drawing}
+      </Pressable>
+    </TrendGestures> : <View accessibilityRole="image" accessibilityLabel={accessibilityLabel}>{drawing}</View>}
     <View style={styles.details} onLayout={event => setDetailsHeight(event.nativeEvent.layout.height)}>
-    <View style={styles.axis}>{ticks.map(index => <Text key={index} style={styles.axisText}>{day ? `${String(index).padStart(2, '0')}:00` : timeLabel(points[index].time, bucket)}</Text>)}</View>
-    {comparisonLabel && previousPath ? <View style={styles.legend}>
-      <View style={[styles.legendSolid, { borderColor: lines[0]?.color }]} /><Text style={styles.legendText}>{text('Today', '今天')}</Text>
-      <View style={styles.legendPrevious} /><Text style={styles.legendText}>{comparisonLabel}</Text>
-    </View> : null}
-    {canInspect ? <View style={styles.inspection}>
-      <Text accessibilityLiveRegion="polite" style={styles.inspectionText}>{selectedSummary || text('Tap the chart to inspect a time bucket', '轻点图表查看时段')}</Text>
-      {selectedIndex !== null && previousPath && previousValues?.[selectedIndex] != null ? <Text style={styles.axisText}>{comparisonLabel}: {formatMetricValue(previousValues[selectedIndex], series[0].metric, language)}</Text> : null}
-    </View> : null}
+      <View style={styles.axis}>{ticks.map(index => <Text key={index} style={styles.axisText}>{day ? `${String(index).padStart(2, '0')}:00` : timeLabel(points[index].time, bucket)}</Text>)}</View>
+      {comparisonLabel && previousValues ? <View style={styles.legend}>
+        <View style={[styles.legendSolid, { borderColor: lines[0]?.color }]} /><Text style={styles.legendText}>{text('Today', '今天')}</Text>
+        <View style={styles.legendPrevious} /><Text style={styles.legendText}>{comparisonLabel}</Text>
+      </View> : null}
+      {canInspect ? <View style={styles.inspection}>
+        <Text accessibilityLiveRegion="polite" style={styles.inspectionText}>{selectedSummary || text('Tap the chart or drag to inspect a time bucket', '轻点或横向滑动图表查看时段')}</Text>
+        {comparison ? <Text style={styles.axisText}>{comparison}</Text> : null}
+      </View> : null}
+      {zoom ? <TrendZoom {...zoom} selected={selectedIndex} /> : null}
     </View>
   </View>;
 }
@@ -248,6 +258,10 @@ export const visitorsSeries: TrendSeries[] = [{ metric: 'users', fill: true }];
 
 const themedStyles = createThemedStyles(colors => ({
   chart: { gap: spacing.sm },
+  cursor: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: colors.muted, opacity: 0.65 },
+  marker: { position: 'absolute', width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: colors.surface },
+  tip: { position: 'absolute', top: 4, maxWidth: '68%', maxHeight: '95%', overflow: 'hidden', padding: spacing.sm,
+    borderWidth: 1, borderColor: colors.border, borderRadius: radii.control, backgroundColor: colors.glass },
   details: { gap: spacing.sm },
   axis: { flexDirection: 'row', justifyContent: 'space-between' },
   axisText: { color: colors.muted, fontSize: 11, fontVariant: ['tabular-nums'] },

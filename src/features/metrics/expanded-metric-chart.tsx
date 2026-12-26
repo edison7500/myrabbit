@@ -2,6 +2,7 @@ import { useLanguage } from '@/stores/language';
 import { useState, type ComponentProps } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { X } from 'lucide-react-native';
 import { createThemedStyles } from '@/constants/themed-styles';
 import { radii } from '@/constants/theme';
@@ -14,7 +15,9 @@ export function ExpandedMetricChart(props: Props) {
   // Native presentation and device rotation animate on the platform UI thread.
   // A fade also keeps the transition gentle when Reduce Motion is enabled.
   return <Modal visible animationType="fade" presentationStyle="fullScreen" supportedOrientations={['portrait', 'landscape-left', 'landscape-right']} onRequestClose={props.onClose}>
-    <SafeAreaProvider><ExpandedChartContent {...props} /></SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider><ExpandedChartContent {...props} /></SafeAreaProvider>
+    </GestureHandlerRootView>
   </Modal>;
 }
 
@@ -31,7 +34,7 @@ export function ExpandedChartContent({ title, chart, onClose }: Props) {
       paddingBottom: insets.bottom + 8, paddingLeft: insets.left + 16,
     }]}>
       <View style={styles.header}>
-        <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>{title} trend</Text>
+        <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>{text(`${title} trend`, `${title}趋势`)}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel={text('Close expanded chart', '关闭全屏图表')} onPress={onClose}
           hitSlop={4} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
           <X size={24} color={colors.text} strokeWidth={2} accessible={false} />

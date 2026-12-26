@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const React = require('react');
 const { create, act } = require('react-test-renderer');
 const createLoader = require('./load-source.cjs');
+const { mocks: trendMocks, chartPaths } = require('./trend-host.cjs');
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const originalOS = process.env.EXPO_OS;
 afterEach(() => {
@@ -40,6 +41,7 @@ async function appearance({ stored = null, initialSystem = 'light', read, write,
     publish();
   } };
   const load = createLoader({
+    ...trendMocks,
     'react-native': native,
     'expo-system-ui': { setBackgroundColorAsync: async value => { backgrounds.push(value); } },
     '@react-native-async-storage/async-storage': { __esModule: true, default: {
@@ -49,7 +51,6 @@ async function appearance({ stored = null, initialSystem = 'light', read, write,
     '@/components/screen': { Screen: 'Screen' },
     '@/components/settings-table': { SettingsTable: 'SettingsTable' },
     'lucide-react-native': { Monitor: 'Monitor', Moon: 'Moon', Sun: 'Sun', SunMoon: 'SunMoon' },
-    'react-native-svg': { __esModule: true, default: 'Svg', Circle: 'Circle', Defs: 'Defs', LinearGradient: 'LinearGradient', Line: 'Line', Path: 'Path', Stop: 'Stop' },
   });
   const { AppearanceProvider } = load('src/stores/appearance.tsx');
   const { useTheme } = load('src/stores/theme.ts');
@@ -199,7 +200,7 @@ test('Theme navigation shows the current value and locally updates selection and
   for (const label of ['Dark', 'Light', 'Auto']) {
     await act(async () => themeRows().find(row => row.label === label).onPress());
     const palette = label === 'Dark' ? darkColors : lightColors;
-    assert.equal(view.tree.root.findAllByType('Path').find(item => item.props.stroke).props.stroke, palette.accent);
+    assert.equal(chartPaths(view.tree).find(item => item.stroke).stroke, palette.accent);
     assert.equal(chart().props.accessibilityValue.text, inspected);
     assert.equal(rootRows()[0].value, label);
     assert.deepEqual(themeRows().filter(row => row.selected).map(row => row.label), [label]);

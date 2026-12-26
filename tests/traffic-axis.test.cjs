@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const React = require('react');
 const { create, act } = require('react-test-renderer');
 const createLoader = require('./load-source.cjs');
+const { mocks: trendMocks, chartPaths, positions } = require('./trend-host.cjs');
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const { lightColors: colors } = createLoader()('src/constants/theme.ts');
@@ -11,12 +12,10 @@ const native = {
   StyleSheet: { create: value => value },
 };
 const chart = createLoader({
+  ...trendMocks,
+  'lucide-react-native': Object.fromEntries(['ZoomIn', 'ZoomOut', 'RotateCcw', 'ChevronLeft', 'ChevronRight'].map(name => [name, name])),
   'react-native': native,
   '@/stores/theme': { useTheme: () => ({ colors, scheme: 'light' }) },
-  'react-native-svg': {
-    __esModule: true, default: 'Svg', Circle: 'Circle', Defs: 'Defs',
-    LinearGradient: 'LinearGradient', Line: 'Line', Path: 'Path', Stop: 'Stop',
-  },
 })('src/features/overview/traffic-chart.tsx');
 
 const point = (time, users = 0, pageviews = 0) => ({ time, users, pageviews });
@@ -25,10 +24,6 @@ function text(node) {
   if (Array.isArray(node)) return node.map(text).join('');
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   return node?.children?.map(text).join('') ?? '';
-}
-function positions(path) {
-  return [...path.matchAll(/[ML] (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)]
-    .map(match => ({ x: Number(match[1]), y: Number(match[2]) }));
 }
 async function renderChart(t, props) {
   let tree;
@@ -103,9 +98,9 @@ test('Today traffic keeps 00–24 on the axis and only draws through the current
     dateRange: { preset: 'today' }, bucket: 'hour', timeZone: 'Asia/Hong_Kong', interactive: true,
   });
   assert.match(text(tree.toJSON()), /00:00.*06:00.*12:00.*18:00.*24:00/);
-  const dashed = tree.root.findAllByType('Path').filter(node => node.props.strokeDasharray);
+  const dashed = chartPaths(tree).filter(node => node['stroke-dasharray']);
   assert.equal(dashed.length, 2);
-  for (const path of dashed) assert.deepEqual(positions(path.props.d).map(value => value.x), [173.33, 186.67]);
+  for (const path of dashed) assert.deepEqual(positions(path.d).map(value => value.x), [173.33, 186.67]);
   const control = tree.root.findByType('Pressable');
   await act(async () => control.props.onPress({ nativeEvent: { locationX: 320 } }));
   assert.match(control.props.accessibilityValue.text, /13:00–14:00.*In progress.*Visitors: 6/);
@@ -118,16 +113,16 @@ test('This Week keeps Sunday on the axis while future data and zero slots stay u
     dateRange: { preset: 'this-week' }, interactive: true,
   });
   assert.match(text(tree.toJSON()), /10-26.*11-01/);
-  const paths = tree.root.findAllByType('Path');
-  const dashed = paths.filter(node => node.props.strokeDasharray);
+  const paths = chartPaths(tree);
+  const dashed = paths.filter(node => node['stroke-dasharray']);
   assert.equal(dashed.length, 2);
-  for (const path of dashed) assert.deepEqual(positions(path.props.d).map(value => value.x), [53.33, 106.67]);
+  for (const path of dashed) assert.deepEqual(positions(path.d).map(value => value.x), [53.33, 106.67]);
   // The current pageview value sets the scale; a future response value must not.
-  assert.equal(positions(dashed.find(node => node.props.stroke === colors.chartSecondary).props.d).at(-1).y, 8);
-  for (const path of paths) assert.equal(positions(path.props.d).every(value => value.x <= 106.67), true);
-  const fill = paths.find(node => node.props.fill?.startsWith('url('));
+  assert.equal(positions(dashed.find(node => node.stroke === colors.chartSecondary).d).at(-1).y, 8);
+  for (const path of paths) assert.equal(positions(path.d).every(value => value.x <= 106.67), true);
+  const fill = paths.find(node => node.fill?.startsWith('url('));
   assert.ok(fill);
-  assert.equal(positions(fill.props.d).every(value => value.x <= 53.33), true);
+  assert.equal(positions(fill.d).every(value => value.x <= 53.33), true);
   const control = tree.root.findByType('Pressable');
   assert.equal(control.props.accessibilityValue.max, 2);
   await act(async () => control.props.onPress({ nativeEvent: { locationX: 320 } }));
@@ -142,9 +137,9 @@ test('This Month places the current day within the full month axis', async t => 
     points: [point('2026-02-03 00:00:00', 3, 8)], dateRange: { preset: 'this-month' },
   });
   assert.match(text(tree.toJSON()), /02-01.*02-28/);
-  const dashed = tree.root.findAllByType('Path').filter(node => node.props.strokeDasharray);
+  const dashed = chartPaths(tree).filter(node => node['stroke-dasharray']);
   assert.equal(dashed.length, 2);
-  for (const path of dashed) assert.deepEqual(positions(path.props.d).map(value => value.x), [11.85, 23.7]);
+  for (const path of dashed) assert.deepEqual(positions(path.d).map(value => value.x), [11.85, 23.7]);
 });
 
 test('Monday and the first day of a month keep their in-progress point visible and inspectable', async t => {
@@ -154,10 +149,10 @@ test('Monday and the first day of a month keep their in-progress point visible a
       const tree = await renderChart(child, {
         points: [point(`${date} 00:00:00`, 7, 12)], dateRange: { preset }, interactive: true,
       });
-      const markers = tree.root.findAllByType('Circle').filter(node => node.props.cx === 0);
-      assert.ok(markers.some(node => node.props.fill === colors.accent));
-      assert.ok(markers.some(node => node.props.fill === colors.chartSecondary && node.props.cy === 8));
-      for (const path of tree.root.findAllByType('Path')) assert.equal(positions(path.props.d).every(value => value.x === 0), true);
+      const markers = chartPaths(tree).filter(node => node.transform);
+      assert.ok(markers.some(node => node.fill === colors.accent));
+      assert.ok(markers.some(node => node.fill === colors.chartSecondary && node.transform === 'matrix(4,0,0,4,0,8)'));
+      for (const path of chartPaths(tree).filter(node => node.stroke)) assert.ok(positions(path.d).every(value => value.x === 0));
       const control = tree.root.findByType('Pressable');
       assert.equal(control.props.accessibilityValue.max, 0);
       await act(async () => control.props.onPress({ nativeEvent: { locationX: 320 } }));
@@ -174,9 +169,73 @@ test('rolling and custom traffic charts retain their returned bucket spacing', a
   ]) {
     const tree = await renderChart(t, { dateRange, bucket, points });
     assert.match(text(tree.toJSON()), labels);
-    const solid = tree.root.findAllByType('Path').filter(node => node.props.stroke && !node.props.strokeDasharray);
+    const solid = chartPaths(tree).filter(node => node.stroke && !node['stroke-dasharray']);
     assert.equal(solid.length, 2);
-    for (const path of solid) assert.equal(positions(path.props.d).at(-1).x, 320);
-    assert.equal(tree.root.findAllByType('Path').some(node => node.props.strokeDasharray), false);
+    for (const path of solid) assert.equal(positions(path.d).at(-1).x, 320);
+    assert.equal(chartPaths(tree).some(node => node['stroke-dasharray']), false);
   }
+});
+
+test('scrubbing uses the visible buckets, with a transient tip and no ECharts redraw', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const points = Array.from({ length: 5 }, (_, i) => point(`2025-01-0${i + 1}`, i + 1, i + 2));
+  const tree = await renderChart(t, { points, interactive: true });
+  const gesture = () => tree.root.findByType('GestureDetector').props.gesture;
+  const svg = tree.root.findByType('Svg').props.nodes;
+  assert.equal(gesture().pinch.active, false);
+  await act(async () => gesture().scrub.start({ x: 0 }));
+  await act(async () => gesture().scrub.update({ x: 240 }));
+  const control = tree.root.findByProps({ accessibilityRole: 'adjustable' });
+  assert.equal(control.props.accessibilityValue.now, 3);
+  assert.match(text(control), /2025-01-04.*Pageviews: 5.*Visitors: 4/);
+  assert.equal(tree.root.findByType('Svg').props.nodes, svg);
+  await act(async () => t.mock.timers.tick(2500));
+  assert.doesNotMatch(text(control), /2025-01-04/);
+  assert.match(control.props.accessibilityValue.text, /2025-01-04/);
+});
+
+test('fullscreen pinch, steps, reset and accessibility actions use the same zoomed time range', async t => {
+  const points = Array.from({ length: 9 }, (_, i) => point(`2025-01-0${i + 1}`, i + 1, i + 2));
+  const tree = await renderChart(t, { points, interactive: true, availableHeight: 400, comparisonLabel: 'Previous',
+    comparisonValues: points.map(p => p.users + 10) });
+  const pinch = () => tree.root.findByType('GestureDetector').props.gesture.pinch;
+  const chart = () => tree.root.findByProps({ accessibilityRole: 'adjustable' });
+  const press = label => act(async () => tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
+  assert.equal(pinch().active, true);
+  await act(async () => pinch().start({ focalX: 160 }));
+  await act(async () => pinch().update({ scale: 2, focalX: 160 }));
+  await act(async () => pinch().finalize());
+  assert.deepEqual([chart().props.accessibilityValue.min, chart().props.accessibilityValue.max], [2, 6]);
+  assert.equal(positions(chartPaths(tree).find(p => p.stroke === colors.accent).d).length, 5);
+  await act(async () => chart().props.onPress({ nativeEvent: { locationX: 0 } }));
+  assert.match(text(tree.toJSON()), /Previous: 13/);
+  await act(async () => chart().props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+  assert.equal(chart().props.accessibilityValue.now, 3);
+  await press('Later times');
+  assert.equal(chart().props.accessibilityValue.min, 4);
+  await press('Earlier times');
+  await press('Zoom in');
+  assert.deepEqual([chart().props.accessibilityValue.min, chart().props.accessibilityValue.max], [3, 5]);
+  await press('Zoom out');
+  assert.equal(chart().props.accessibilityValue.max, 6);
+  await press('Reset zoom');
+  assert.deepEqual([chart().props.accessibilityValue.min, chart().props.accessibilityValue.max], [0, 8]);
+});
+
+test('zooming early today retains the dashed segment and excludes future and midnight selections', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-18T00:30:00Z') });
+  const tree = await renderChart(t, {
+    points: [point('2026-10-18 00:00:00', 3, 7)], bucket: 'hour', fullDay: true,
+    interactive: true, availableHeight: 400,
+  });
+  const pinch = () => tree.root.findByType('GestureDetector').props.gesture.pinch;
+  await act(async () => pinch().start({ focalX: 310 }));
+  await act(async () => pinch().update({ scale: 30, focalX: 310 }));
+  await act(async () => pinch().finalize());
+  assert.match(text(tree.toJSON()), /00:00.*01:00/);
+  assert.equal(tree.root.findByProps({ accessibilityLabel: 'Later times' }).props.disabled, true);
+  const control = tree.root.findByProps({ accessibilityRole: 'adjustable' });
+  assert.deepEqual([control.props.accessibilityValue.min, control.props.accessibilityValue.max], [1, 1]);
+  const dashed = chartPaths(tree).find(p => p['stroke-dasharray']);
+  assert.deepEqual(positions(dashed.d).map(p => p.x), [0, 320]);
 });
